@@ -1,0 +1,99 @@
+package com.daredevil.ffxivmarket.market;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@Component
+public class UniversalisClient implements MarketDataProvider {
+
+    private final RestClient restClient;
+    private final ObjectMapper mapper;
+
+    public UniversalisClient(@Qualifier("universalisRestClient") RestClient restClient,
+                             ObjectMapper mapper) {
+        this.restClient = restClient;
+        this.mapper = mapper;
+    }
+
+    @Override
+    public Map<Integer, MarketModels.ItemListings> fetchRegion(String region,
+                                                               List<Integer> itemIds,
+                                                               int listingsLimit) {
+        if (itemIds.isEmpty()) {
+            return Map.of();
+        }
+        String ids = itemIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+        String path = "/api/v2/" + region + "/" + ids + "?listings=" + listingsLimit;
+        String body = restClient.get().uri(path).retrieve().body(String.class);
+        if (body == null || body.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return parse(mapper.readTree(body));
+        } catch (Exception exception) {
+            throw new MarketDataException("Failed to parse Universalis response for " + region, exception);
+        }
+    }
+
+    static Map<Integer, MarketModels.ItemListings> parse(JsonNode root) {
+        Map<Integer, MarketModels.ItemListings> result = new LinkedHashMap<>();
+        JsonNode items = root.get("items");
+        if (items != null && items.isObject()) {
+            for (Map.Entry<String, JsonNode> entry : items.properties()) {
+                MarketModels.ItemListings parsed = parseItem(entry.getValue());
+                if (parsed != null) {
+                    result.put(parsed.itemId(), parsed);
+                }
+            }
+        } else if (root.has("itemID")) {
+            MarketModels.ItemListings parsed = parseItem(root);
+            if (parsed != null) {
+                result.put(parsed.itemId(), parsed);
+            }
+        }
+        return result;
+    }
+
+    private static MarketModels.ItemListings parseItem(JsonNode node) {
+        int itemId = node.path("itemID").asInt(0);
+        if (itemId <= 0) {
+            return null;
+        }
+        List<MarketModels.Listing> listings = new ArrayList<>();
+        JsonNode array = node.get("listings");
+        if (array != null && array.isArray()) {
+            for (JsonNode listing : array) {
+                int worldId = listing.path("worldID").asInt(0);
+                int pricePerUnit = listing.path("pricePerUnit").asInt(0);
+                int quantity = listing.path("quantity").asInt(0);
+                if (worldId <= 0 || pricePerUnit <= 0 || quantity <= 0) {
+                    continue;
+                }
+                long reviewTime = listing.path("lastReviewTime").asLong(0);
+                listings.add(new MarketModels.Listing(
+                        worldId,
+                        listing.path("worldName").asString(null),
+                        pricePerUnit,
+                        quantity,
+                        listing.path("hq").asBoolean(false),
+                        reviewTime > 0 ? Instant.ofEpochSecond(reviewTime) : null));
+            }
+        }
+        long uploadTime = node.path("lastUploadTime").asLong(0);
+        return new MarketModels.ItemListings(
+                itemId,
+                uploadTime > 0 ? Instant.ofEpochMilli(uploadTime) : null,
+                List.copyOf(listings));
+    }
+}

@@ -36,9 +36,11 @@ mvn spring-boot:run
 
 - `GET /api/v1/items?q=walnut`
 - `GET /api/v1/items/5371`
+- `GET /api/v1/prices?items=5371,5388&hq=false`
 - `GET /api/v1/meta`
 - `GET /swagger-ui.html`
 
 ## Status
 
-M1 — catalog import and read API. Market data and the CP-SAT planner come next.
+M2 — catalog import, read API, and live Universalis prices for Europe + Oceania
+with a 90-second Caffeine cache. Next: recipe expansion and the CP-SAT planner.

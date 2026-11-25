@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import com.daredevil.ffxivmarket.market.MarketDataException;
+
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
@@ -22,6 +24,16 @@ public class ApiExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
         problem.setTitle("Bad request");
         problem.setProperty("code", "bad_request");
+        return problem;
+    }
+
+    @ExceptionHandler(MarketDataException.class)
+    public ProblemDetail marketData(MarketDataException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_GATEWAY,
+                exception.getMessage());
+        problem.setTitle("Market data unavailable");
+        problem.setProperty("code", "market_data_unavailable");
         return problem;
     }
 
