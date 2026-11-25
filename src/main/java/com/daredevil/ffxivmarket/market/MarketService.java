@@ -23,6 +23,7 @@ import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 public class MarketService {
 
     static final int LISTINGS_PER_ITEM = 50;
+    private static final int MAX_IDS_PER_REQUEST = 90;
 
     private final MarketDataProvider provider;
     private final Cache<Query, MarketModels.MarketSnapshot> cache;
@@ -65,8 +66,12 @@ public class MarketService {
 
     private MarketModels.MarketSnapshot load(Query query) {
         Map<Integer, MarketModels.ItemListings> merged = new HashMap<>();
-        mergeRegion(merged, provider.fetchRegion("Europe", query.ids(), LISTINGS_PER_ITEM));
-        mergeRegion(merged, provider.fetchRegion("Oceania", query.ids(), LISTINGS_PER_ITEM));
+        List<Integer> ids = query.ids();
+        for (int from = 0; from < ids.size(); from += MAX_IDS_PER_REQUEST) {
+            List<Integer> chunk = ids.subList(from, Math.min(from + MAX_IDS_PER_REQUEST, ids.size()));
+            mergeRegion(merged, provider.fetchRegion("Europe", chunk, LISTINGS_PER_ITEM));
+            mergeRegion(merged, provider.fetchRegion("Oceania", chunk, LISTINGS_PER_ITEM));
+        }
         return new MarketModels.MarketSnapshot(Instant.now(), merged);
     }
 

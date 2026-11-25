@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,17 @@ class MarketServiceTest {
                 .containsExactlyInAnyOrder("Omega", "Sophia");
         assertThat(provider.europeCalls).isEqualTo(1);
         assertThat(provider.oceaniaCalls).isEqualTo(1);
+    }
+
+    @Test
+    void batchesLargeItemSets() {
+        CountingProvider provider = new CountingProvider();
+        MarketService service = new MarketService(provider, PROPERTIES, new SimpleMeterRegistry());
+
+        service.snapshot(IntStream.rangeClosed(1, 200).boxed().toList());
+
+        assertThat(provider.europeCalls).isEqualTo(3);
+        assertThat(provider.oceaniaCalls).isEqualTo(3);
     }
 
     @Test

@@ -57,6 +57,9 @@ app:
     max-lot-total: 500000000
     max-lots-per-item: 60
     max-lots-per-world-item: 20
+  planner:
+    max-concurrent-solves: 2
+    queue-timeout-millis: 15000
 
 logging:
   level:

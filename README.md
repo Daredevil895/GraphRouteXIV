@@ -58,6 +58,25 @@ indivisible, so the planner may deliberately overbuy a cheap stack.
 
 ## Status
 
-M3 — recipe graph, CP-SAT planner (whole lots, vendors, craft-vs-buy, route cost
-`m + k + 7`), Pareto plans. Next: HQ/NQ per ingredient, batching more than 90 item
-IDs per Universalis call, company crafts, and solver progress reporting.
+M4 — JPA catalog, 5-minute price cache with manual refresh, lot filters, metrics
+(`/actuator/prometheus`), planner semaphore, Universalis chunking, client model API
+(`POST /api/v1/plans/model`) and a frontend spec in `docs/frontend-spec.md`.
+
+## Tuning for a 2-vCPU VPS
+
+- `app.planner.max-concurrent-solves: 2` — solver semaphore, matches 2 vCPU.
+- `app.planner.queue-timeout-millis: 15000` — beyond that the API returns 503 `planner_busy`.
+- Solver: 2 search workers, 0.5 s per route limit, lots capped at 60 per item.
+- Universalis requests are chunked by 90 item IDs.
+
+Load test on 2 pinned vCPUs (`taskset -c 2,3`, `-XX:ActiveProcessorCount=2`, `-Xmx1g`,
+remote Postgres, warm price cache):
+
+| Scenario | c=1 | c=8 |
+|---|---|---|
+| Vendor plan (5371×3) | 26 rps, p50 36 ms | 53 rps, p50 126 ms |
+| Craft plan (42870, maxMoves 8) | 3.6 rps, p50 274 ms | 5.1 rps, p50 1238 ms, p99 2235 ms |
+| `POST /plans/model` (no solve) | — | 270 rps, p50 27 ms |
+
+No errors. RSS 625 MB, heap 192 MB. Heavy plans saturate around 5 rps on 2 vCPU;
+the semaphore keeps latency bounded instead of thrashing the CPU.

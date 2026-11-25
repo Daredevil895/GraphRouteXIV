@@ -2,6 +2,7 @@ package com.daredevil.ffxivmarket.common;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -35,6 +36,18 @@ public class ApiExceptionHandler {
         problem.setTitle("Plan infeasible");
         problem.setProperty("code", "plan_infeasible");
         return problem;
+    }
+
+    @ExceptionHandler(PlanBusyException.class)
+    public ResponseEntity<ProblemDetail> planBusy(PlanBusyException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                exception.getMessage());
+        problem.setTitle("Planner busy");
+        problem.setProperty("code", "planner_busy");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", "1")
+                .body(problem);
     }
 
     @ExceptionHandler(MarketDataException.class)

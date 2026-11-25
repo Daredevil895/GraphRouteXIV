@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import org.springframework.stereotype.Service;
 
@@ -21,8 +22,10 @@ import com.daredevil.ffxivmarket.catalog.repo.ItemRepository;
 import com.daredevil.ffxivmarket.catalog.repo.VendorOfferRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.common.NotFoundException;
+import com.daredevil.ffxivmarket.common.PlanBusyException;
 import com.daredevil.ffxivmarket.common.PlanInfeasibleException;
 import com.daredevil.ffxivmarket.config.MarketProperties;
+import com.daredevil.ffxivmarket.config.PlannerProperties;
 import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
 import com.daredevil.ffxivmarket.optimize.CpSatPlanner;
@@ -45,6 +48,8 @@ public class PlanService {
     private final CpSatPlanner planner;
     private final MarketProperties marketProperties;
     private final Timer planTimer;
+    private final java.util.concurrent.Semaphore solvePermits;
+    private final long queueTimeoutMillis;
 
     public PlanService(CatalogService catalog,
                        RecipeGraphService graphService,
@@ -53,6 +58,7 @@ public class PlanService {
                        VendorOfferRepository vendorOffers,
                        CpSatPlanner planner,
                        MarketProperties marketProperties,
+                       PlannerProperties plannerProperties,
                        MeterRegistry meterRegistry) {
         this.catalog = catalog;
         this.graphService = graphService;
@@ -63,6 +69,17 @@ public class PlanService {
         this.marketProperties = marketProperties;
         this.planTimer = Timer.builder("plan.total")
                 .description("Time spent building and solving a plan")
+                .register(meterRegistry);
+        this.solvePermits = new java.util.concurrent.Semaphore(
+                Math.max(1, plannerProperties.maxConcurrentSolves()), true);
+        this.queueTimeoutMillis = Math.max(1, plannerProperties.queueTimeoutMillis());
+        io.micrometer.core.instrument.Gauge.builder(
+                        "planner.permits.available", solvePermits, semaphore -> semaphore.availablePermits())
+                .description("Free solver slots")
+                .register(meterRegistry);
+        io.micrometer.core.instrument.Gauge.builder(
+                        "planner.queue.length", solvePermits, semaphore -> semaphore.getQueueLength())
+                .description("Requests waiting for a solver slot")
                 .register(meterRegistry);
     }
 
@@ -76,7 +93,13 @@ public class PlanService {
 
     private PlanDtos.PlanResponse planInternal(PlanDtos.PlanRequest request) {
         PreparedPlan prepared = prepare(request);
-        List<PlanModels.PlannerOption> options = planner.solve(toInput(prepared));
+        List<PlanModels.PlannerOption> options;
+        acquirePermit();
+        try {
+            options = planner.solve(toInput(prepared));
+        } finally {
+            solvePermits.release();
+        }
         if (options.isEmpty()) {
             throw new PlanInfeasibleException(
                     "No feasible plan within " + prepared.maxMoves()
@@ -249,8 +272,18 @@ public class PlanService {
                 Map.copyOf(vendorPrices));
     }
 
-    private static PlanModels.PlannerInput toInput(PreparedPlan prepared) {
-        return new PlanModels.PlannerInput(
+    private void acquirePermit() {
+        try {
+            if (!solvePermits.tryAcquire(queueTimeoutMillis, TimeUnit.MILLISECONDS)) {
+                throw new PlanBusyException("Planner is busy, try again in a few seconds");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new PlanBusyException("Planner request was interrupted");
+        }
+    }
+
+    private static PlanModels.PlannerInput toInput(PreparedPlan prepared) {        return new PlanModels.PlannerInput(
                 prepared.graph(),
                 prepared.lots(),
                 prepared.vendorPrices(),
