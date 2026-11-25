@@ -27,6 +27,16 @@ public class ApiExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(PlanInfeasibleException.class)
+    public ProblemDetail planInfeasible(PlanInfeasibleException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                exception.getMessage());
+        problem.setTitle("Plan infeasible");
+        problem.setProperty("code", "plan_infeasible");
+        return problem;
+    }
+
     @ExceptionHandler(MarketDataException.class)
     public ProblemDetail marketData(MarketDataException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(

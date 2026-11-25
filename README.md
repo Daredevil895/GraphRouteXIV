@@ -37,11 +37,27 @@ mvn spring-boot:run
 - `GET /api/v1/items?q=walnut`
 - `GET /api/v1/items/5371`
 - `GET /api/v1/prices?items=5371,5388&hq=false`
+- `POST /api/v1/plans`
 - `GET /api/v1/meta`
 - `GET /swagger-ui.html`
 
+Example plan request:
+
+```json
+{
+  "homeWorldId": 39,
+  "targets": [{ "itemId": 5371, "quantity": 3 }],
+  "maxMoves": 4,
+  "includeVendors": true,
+  "locks": { "42870": "BUY" }
+}
+```
+
+The response is a Pareto list: each entry trades gil against travel moves. Lots are
+indivisible, so the planner may deliberately overbuy a cheap stack.
+
 ## Status
 
-M2.1 — catalog moved to Spring Data JPA (Hibernate schema validation on), live Universalis
-prices for Europe + Oceania with a 90-second Caffeine cache, JDBC batch import.
-Next: recipe expansion and the CP-SAT planner.
+M3 — recipe graph, CP-SAT planner (whole lots, vendors, craft-vs-buy, route cost
+`m + k + 7`), Pareto plans. Next: HQ/NQ per ingredient, batching more than 90 item
+IDs per Universalis call, company crafts, and solver progress reporting.
