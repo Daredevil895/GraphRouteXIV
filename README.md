@@ -7,7 +7,7 @@ whole market-board lots so that total gil and travel hops are balanced.
 ## Stack
 
 - Java 21, Spring Boot 4.2, Maven
-- PostgreSQL (Flyway migrations)
+- PostgreSQL (Flyway migrations; Spring Data JPA for the catalog, JDBC batch for the bulk import)
 - Caffeine (market price cache)
 - OR-Tools CP-SAT (planned, `optimize` module)
 - springdoc OpenAPI
@@ -42,5 +42,6 @@ mvn spring-boot:run
 
 ## Status
 
-M2 — catalog import, read API, and live Universalis prices for Europe + Oceania
-with a 90-second Caffeine cache. Next: recipe expansion and the CP-SAT planner.
+M2.1 — catalog moved to Spring Data JPA (Hibernate schema validation on), live Universalis
+prices for Europe + Oceania with a 90-second Caffeine cache, JDBC batch import.
+Next: recipe expansion and the CP-SAT planner.

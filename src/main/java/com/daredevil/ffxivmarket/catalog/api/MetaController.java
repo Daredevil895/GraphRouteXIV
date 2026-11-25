@@ -9,17 +9,17 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.api.dto.Dtos;
 import com.daredevil.ffxivmarket.catalog.model.Rows;
-import com.daredevil.ffxivmarket.catalog.repo.CatalogRepository;
 
 @RestController
 @RequestMapping("/api/v1/meta")
 public class MetaController {
 
-    private final CatalogRepository catalog;
+    private final CatalogService catalog;
 
-    public MetaController(CatalogRepository catalog) {
+    public MetaController(CatalogService catalog) {
         this.catalog = catalog;
     }
 

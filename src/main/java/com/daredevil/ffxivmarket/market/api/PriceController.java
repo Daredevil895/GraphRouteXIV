@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.daredevil.ffxivmarket.catalog.repo.CatalogRepository;
+import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
@@ -25,9 +25,9 @@ public class PriceController {
     private static final int MAX_ITEMS = 50;
 
     private final MarketService market;
-    private final CatalogRepository catalog;
+    private final CatalogService catalog;
 
-    public PriceController(MarketService market, CatalogRepository catalog) {
+    public PriceController(MarketService market, CatalogService catalog) {
         this.market = market;
         this.catalog = catalog;
     }

@@ -14,18 +14,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.model.Rows;
-import com.daredevil.ffxivmarket.catalog.repo.CatalogRepository;
 import com.daredevil.ffxivmarket.common.ApiExceptionHandler;
 
 class ItemControllerTest {
 
-    private CatalogRepository catalog;
+    private CatalogService catalog;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        catalog = mock(CatalogRepository.class);
+        catalog = mock(CatalogService.class);
         mockMvc = MockMvcBuilders
                 .standaloneSetup(new ItemController(catalog))
                 .setControllerAdvice(new ApiExceptionHandler())

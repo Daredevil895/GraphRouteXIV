@@ -35,7 +35,7 @@ public class UniversalisClient implements MarketDataProvider {
         }
         String ids = itemIds.stream().map(String::valueOf).collect(Collectors.joining(","));
         String path = "/api/v2/" + region + "/" + ids + "?listings=" + listingsLimit;
-        String body = restClient.get().uri(path).retrieve().body(String.class);
+        String body = get(path, region);
         if (body == null || body.isBlank()) {
             return Map.of();
         }
@@ -44,6 +44,26 @@ public class UniversalisClient implements MarketDataProvider {
         } catch (Exception exception) {
             throw new MarketDataException("Failed to parse Universalis response for " + region, exception);
         }
+    }
+
+    private String get(String path, String region) {
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                return restClient.get().uri(path).retrieve().body(String.class);
+            } catch (RuntimeException exception) {
+                last = exception;
+                if (attempt == 1) {
+                    try {
+                        Thread.sleep(200);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }
+        throw new MarketDataException("Universalis request failed for " + region, last);
     }
 
     static Map<Integer, MarketModels.ItemListings> parse(JsonNode root) {

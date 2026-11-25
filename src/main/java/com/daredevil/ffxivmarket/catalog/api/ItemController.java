@@ -8,8 +8,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.api.dto.Dtos;
-import com.daredevil.ffxivmarket.catalog.repo.CatalogRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.common.NotFoundException;
 
@@ -17,9 +17,9 @@ import com.daredevil.ffxivmarket.common.NotFoundException;
 @RequestMapping("/api/v1/items")
 public class ItemController {
 
-    private final CatalogRepository catalog;
+    private final CatalogService catalog;
 
-    public ItemController(CatalogRepository catalog) {
+    public ItemController(CatalogService catalog) {
         this.catalog = catalog;
     }
 
