@@ -164,8 +164,8 @@ public class CpSatPlanner {
         model.minimize(objective.build());
 
         CpSolver solver = new CpSolver();
-        solver.getParameters().setMaxTimeInSeconds(1.5);
-        solver.getParameters().setNumSearchWorkers(4);
+        solver.getParameters().setMaxTimeInSeconds(0.5);
+        solver.getParameters().setNumSearchWorkers(2);
         CpSolverStatus status = solver.solve(model);
         if (status != CpSolverStatus.OPTIMAL && status != CpSolverStatus.FEASIBLE) {
             return null;

@@ -38,7 +38,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
 
 springdoc:
   swagger-ui:
@@ -51,6 +51,12 @@ app:
     patch: "7.58"
     universalis-base-url: https://universalis.app
     datamining-base-url: https://raw.githubusercontent.com/xivapi/ffxiv-datamining/master/csv/en
+  market:
+    cache-ttl-seconds: 300
+    max-unit-price: 50000000
+    max-lot-total: 500000000
+    max-lots-per-item: 60
+    max-lots-per-world-item: 20
 
 logging:
   level:

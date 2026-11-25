@@ -22,9 +22,15 @@ import com.daredevil.ffxivmarket.catalog.repo.VendorOfferRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.common.NotFoundException;
 import com.daredevil.ffxivmarket.common.PlanInfeasibleException;
+import com.daredevil.ffxivmarket.config.MarketProperties;
+import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
 import com.daredevil.ffxivmarket.optimize.CpSatPlanner;
+import com.daredevil.ffxivmarket.optimize.LotFilter;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 
 @Service
 public class PlanService {
@@ -37,22 +43,120 @@ public class PlanService {
     private final ItemRepository itemRepository;
     private final VendorOfferRepository vendorOffers;
     private final CpSatPlanner planner;
+    private final MarketProperties marketProperties;
+    private final Timer planTimer;
 
     public PlanService(CatalogService catalog,
                        RecipeGraphService graphService,
                        MarketService market,
                        ItemRepository itemRepository,
                        VendorOfferRepository vendorOffers,
-                       CpSatPlanner planner) {
+                       CpSatPlanner planner,
+                       MarketProperties marketProperties,
+                       MeterRegistry meterRegistry) {
         this.catalog = catalog;
         this.graphService = graphService;
         this.market = market;
         this.itemRepository = itemRepository;
         this.vendorOffers = vendorOffers;
         this.planner = planner;
+        this.marketProperties = marketProperties;
+        this.planTimer = Timer.builder("plan.total")
+                .description("Time spent building and solving a plan")
+                .register(meterRegistry);
     }
 
     public PlanDtos.PlanResponse plan(PlanDtos.PlanRequest request) {
+        return planTimer.record(() -> planInternal(request));
+    }
+
+    public PlanDtos.PlanModelResponse planModel(PlanDtos.PlanRequest request) {
+        return planTimer.record(() -> modelInternal(request));
+    }
+
+    private PlanDtos.PlanResponse planInternal(PlanDtos.PlanRequest request) {
+        PreparedPlan prepared = prepare(request);
+        List<PlanModels.PlannerOption> options = planner.solve(toInput(prepared));
+        if (options.isEmpty()) {
+            throw new PlanInfeasibleException(
+                    "No feasible plan within " + prepared.maxMoves()
+                            + " moves. Try raising maxMoves or adding worlds.");
+        }
+
+        Map<Integer, PlanModels.RecipeDef> recipeById = prepared.graph().recipes().stream()
+                .collect(toMap(PlanModels.RecipeDef::id, recipe -> recipe));
+
+        List<PlanDtos.PlanOption> plans = options.stream()
+                .map(option -> toOption(
+                        option,
+                        prepared.itemNames(),
+                        prepared.worldsById(),
+                        recipeById,
+                        prepared.vendorPrices()))
+                .toList();
+
+        return new PlanDtos.PlanResponse(prepared.snapshot().fetchedAt(), plans, List.of());
+    }
+
+    private PlanDtos.PlanModelResponse modelInternal(PlanDtos.PlanRequest request) {
+        PreparedPlan prepared = prepare(request);
+
+        List<PlanDtos.WorldRef> worlds = prepared.worldsById().values().stream()
+                .map(world -> new PlanDtos.WorldRef(
+                        world.id(),
+                        world.name(),
+                        world.dataCenterId(),
+                        world.physicalDc(),
+                        world.region()))
+                .toList();
+
+        List<PlanDtos.ItemDemand> items = prepared.graph().itemIds().stream()
+                .map(itemId -> new PlanDtos.ItemDemand(
+                        itemId,
+                        name(prepared.itemNames(), itemId),
+                        prepared.targets().getOrDefault(itemId, 0)))
+                .sorted(Comparator.comparing(PlanDtos.ItemDemand::name))
+                .toList();
+
+        List<PlanDtos.RecipeModel> recipes = prepared.graph().recipes().stream()
+                .map(recipe -> new PlanDtos.RecipeModel(
+                        recipe.id(),
+                        recipe.resultItemId(),
+                        recipe.yield(),
+                        recipe.ingredients().stream()
+                                .map(ingredient -> new PlanDtos.IngredientModel(
+                                        ingredient.itemId(),
+                                        ingredient.amount()))
+                                .toList()))
+                .toList();
+
+        List<PlanDtos.LotModel> lots = prepared.lots().stream()
+                .map(lot -> new PlanDtos.LotModel(
+                        lot.itemId(),
+                        lot.worldId(),
+                        lot.pricePerUnit(),
+                        lot.quantity(),
+                        (long) lot.pricePerUnit() * lot.quantity()))
+                .toList();
+
+        List<PlanDtos.VendorModel> vendors = prepared.vendorPrices().entrySet().stream()
+                .map(entry -> new PlanDtos.VendorModel(entry.getKey(), entry.getValue()))
+                .sorted(Comparator.comparing(PlanDtos.VendorModel::itemId))
+                .toList();
+
+        return new PlanDtos.PlanModelResponse(
+                prepared.snapshot().fetchedAt(),
+                prepared.home().id(),
+                prepared.maxMoves(),
+                worlds,
+                items,
+                recipes,
+                lots,
+                vendors,
+                List.of());
+    }
+
+    private PreparedPlan prepare(PlanDtos.PlanRequest request) {
         validate(request);
 
         Map<Integer, Integer> targets = new LinkedHashMap<>();
@@ -61,6 +165,7 @@ public class PlanService {
         }
         int maxMoves = request.maxMoves() == null ? 8 : Math.max(0, Math.min(request.maxMoves(), 20));
         boolean includeVendors = request.includeVendors() == null || request.includeVendors();
+        boolean refresh = Boolean.TRUE.equals(request.refresh());
 
         Map<Integer, Rows.World> worldsById = catalog.findWorlds().stream()
                 .collect(toMap(Rows.World::id, world -> world));
@@ -99,19 +204,19 @@ public class PlanService {
         Map<Integer, String> itemNames = itemRepository.findAllById(graph.itemIds()).stream()
                 .collect(toMap(ItemEntity::getId, ItemEntity::getName));
 
-        var snapshot = market.snapshot(graph.itemIds());
-        List<PlanModels.Lot> lots = new ArrayList<>();
+        MarketModels.MarketSnapshot snapshot = market.snapshot(graph.itemIds(), refresh);
+        List<PlanModels.Lot> rawLots = new ArrayList<>();
         for (int itemId : graph.itemIds()) {
             if (craftOnly.contains(itemId)) {
                 continue;
             }
-            var listings = snapshot.items().get(itemId);
+            MarketModels.ItemListings listings = snapshot.items().get(itemId);
             if (listings == null) {
                 continue;
             }
-            for (var listing : listings.listings()) {
+            for (MarketModels.Listing listing : listings.listings()) {
                 if (!listing.hq() && worldsById.containsKey(listing.worldId())) {
-                    lots.add(new PlanModels.Lot(
+                    rawLots.add(new PlanModels.Lot(
                             itemId,
                             listing.worldId(),
                             listing.pricePerUnit(),
@@ -119,6 +224,7 @@ public class PlanService {
                 }
             }
         }
+        List<PlanModels.Lot> lots = LotFilter.select(rawLots, marketProperties);
 
         Map<Integer, Long> vendorPrices = new HashMap<>();
         if (includeVendors) {
@@ -129,29 +235,29 @@ public class PlanService {
             }
         }
 
-        PlanModels.PlannerInput input = new PlanModels.PlannerInput(
-                graph,
-                List.copyOf(lots),
-                Map.copyOf(vendorPrices),
-                Set.copyOf(craftOnly),
+        return new PreparedPlan(
+                Map.copyOf(targets),
+                maxMoves,
+                worldsById,
+                home,
                 materiaWorlds,
-                home.id(),
-                maxMoves);
+                Set.copyOf(craftOnly),
+                graph,
+                itemNames,
+                snapshot,
+                lots,
+                Map.copyOf(vendorPrices));
+    }
 
-        List<PlanModels.PlannerOption> options = planner.solve(input);
-        if (options.isEmpty()) {
-            throw new PlanInfeasibleException(
-                    "No feasible plan within " + maxMoves + " moves. Try raising maxMoves or adding worlds.");
-        }
-
-        Map<Integer, PlanModels.RecipeDef> recipeById = graph.recipes().stream()
-                .collect(toMap(PlanModels.RecipeDef::id, recipe -> recipe));
-
-        List<PlanDtos.PlanOption> plans = options.stream()
-                .map(option -> toOption(option, itemNames, worldsById, recipeById, vendorPrices))
-                .toList();
-
-        return new PlanDtos.PlanResponse(snapshot.fetchedAt(), plans, List.of());
+    private static PlanModels.PlannerInput toInput(PreparedPlan prepared) {
+        return new PlanModels.PlannerInput(
+                prepared.graph(),
+                prepared.lots(),
+                prepared.vendorPrices(),
+                prepared.craftOnly(),
+                prepared.materiaWorlds(),
+                prepared.home().id(),
+                prepared.maxMoves());
     }
 
     private PlanDtos.PlanOption toOption(PlanModels.PlannerOption option,
@@ -245,5 +351,20 @@ public class PlanService {
                 throw new BadRequestException("Quantity for item " + target.itemId() + " must be between 1 and 999");
             }
         }
+    }
+
+    private record PreparedPlan(
+            Map<Integer, Integer> targets,
+            int maxMoves,
+            Map<Integer, Rows.World> worldsById,
+            Rows.World home,
+            Set<Integer> materiaWorlds,
+            Set<Integer> craftOnly,
+            PlanModels.RecipeGraph graph,
+            Map<Integer, String> itemNames,
+            MarketModels.MarketSnapshot snapshot,
+            List<PlanModels.Lot> lots,
+            Map<Integer, Long> vendorPrices
+    ) {
     }
 }

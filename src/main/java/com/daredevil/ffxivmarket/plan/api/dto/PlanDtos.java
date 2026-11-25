@@ -17,7 +17,8 @@ public final class PlanDtos {
             List<Target> targets,
             Integer maxMoves,
             Boolean includeVendors,
-            Map<Integer, String> locks
+            Map<Integer, String> locks,
+            Boolean refresh
     ) {
     }
 
@@ -61,6 +62,64 @@ public final class PlanDtos {
     public record PlanResponse(
             Instant pricesAsOf,
             List<PlanOption> plans,
+            List<String> warnings
+    ) {
+    }
+
+    public record WorldRef(
+            int id,
+            String name,
+            String dataCenterId,
+            String physicalDc,
+            String region
+    ) {
+    }
+
+    public record ItemDemand(
+            int itemId,
+            String name,
+            int demand
+    ) {
+    }
+
+    public record IngredientModel(
+            int itemId,
+            int amount
+    ) {
+    }
+
+    public record RecipeModel(
+            int id,
+            int resultItemId,
+            int yield,
+            List<IngredientModel> ingredients
+    ) {
+    }
+
+    public record LotModel(
+            int itemId,
+            int worldId,
+            int pricePerUnit,
+            int quantity,
+            long total
+    ) {
+    }
+
+    public record VendorModel(
+            int itemId,
+            long price
+    ) {
+    }
+
+    public record PlanModelResponse(
+            Instant pricesAsOf,
+            int homeWorldId,
+            int maxMoves,
+            List<WorldRef> worlds,
+            List<ItemDemand> items,
+            List<RecipeModel> recipes,
+            List<LotModel> lots,
+            List<VendorModel> vendors,
             List<String> warnings
     ) {
     }

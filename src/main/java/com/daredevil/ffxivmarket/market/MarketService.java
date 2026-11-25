@@ -2,6 +2,7 @@ package com.daredevil.ffxivmarket.market;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -10,8 +11,13 @@ import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 
+import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 
 @Service
 public class MarketService {
@@ -19,16 +25,29 @@ public class MarketService {
     static final int LISTINGS_PER_ITEM = 50;
 
     private final MarketDataProvider provider;
-    private final Cache<Query, MarketModels.MarketSnapshot> cache = Caffeine.newBuilder()
-            .maximumSize(500)
-            .expireAfterWrite(Duration.ofSeconds(90))
-            .build();
+    private final Cache<Query, MarketModels.MarketSnapshot> cache;
+    private final Timer fetchTimer;
 
-    public MarketService(MarketDataProvider provider) {
+    public MarketService(MarketDataProvider provider,
+                         MarketProperties properties,
+                         MeterRegistry meterRegistry) {
         this.provider = provider;
+        this.cache = Caffeine.newBuilder()
+                .maximumSize(500)
+                .expireAfterWrite(Duration.ofSeconds(properties.cacheTtlSeconds()))
+                .recordStats()
+                .build();
+        CaffeineCacheMetrics.monitor(meterRegistry, cache, "market.prices");
+        this.fetchTimer = Timer.builder("market.fetch")
+                .description("Time spent fetching Universalis data")
+                .register(meterRegistry);
     }
 
     public MarketModels.MarketSnapshot snapshot(Collection<Integer> itemIds) {
+        return snapshot(itemIds, false);
+    }
+
+    public MarketModels.MarketSnapshot snapshot(Collection<Integer> itemIds, boolean refresh) {
         List<Integer> ids = itemIds.stream()
                 .filter(Objects::nonNull)
                 .distinct()
@@ -37,7 +56,11 @@ public class MarketService {
         if (ids.isEmpty()) {
             return new MarketModels.MarketSnapshot(Instant.now(), Map.of());
         }
-        return cache.get(new Query(ids), this::load);
+        Query key = new Query(ids);
+        if (refresh) {
+            cache.invalidate(key);
+        }
+        return cache.get(key, query -> fetchTimer.record(() -> load(query)));
     }
 
     private MarketModels.MarketSnapshot load(Query query) {
@@ -54,7 +77,7 @@ public class MarketService {
 
     private static MarketModels.ItemListings combine(MarketModels.ItemListings first,
                                                      MarketModels.ItemListings second) {
-        List<MarketModels.Listing> listings = new java.util.ArrayList<>(first.listings());
+        List<MarketModels.Listing> listings = new ArrayList<>(first.listings());
         listings.addAll(second.listings());
         Instant lastUpload;
         if (first.lastUploadTime() == null) {

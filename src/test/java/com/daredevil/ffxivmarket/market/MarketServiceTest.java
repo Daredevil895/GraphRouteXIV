@@ -8,12 +8,19 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.daredevil.ffxivmarket.config.MarketProperties;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 class MarketServiceTest {
+
+    private static final MarketProperties PROPERTIES =
+            new MarketProperties(300, 50_000_000, 500_000_000, 60, 20);
 
     @Test
     void cachesSnapshotBySortedIds() {
         CountingProvider provider = new CountingProvider();
-        MarketService service = new MarketService(provider);
+        MarketService service = new MarketService(provider, PROPERTIES, new SimpleMeterRegistry());
 
         var first = service.snapshot(List.of(5388, 5371));
         var second = service.snapshot(List.of(5371, 5388));
@@ -28,9 +35,21 @@ class MarketServiceTest {
     }
 
     @Test
+    void refreshBypassesCache() {
+        CountingProvider provider = new CountingProvider();
+        MarketService service = new MarketService(provider, PROPERTIES, new SimpleMeterRegistry());
+
+        service.snapshot(List.of(5371));
+        service.snapshot(List.of(5371), true);
+
+        assertThat(provider.europeCalls).isEqualTo(2);
+        assertThat(provider.oceaniaCalls).isEqualTo(2);
+    }
+
+    @Test
     void emptyInputDoesNotCallProvider() {
         CountingProvider provider = new CountingProvider();
-        MarketService service = new MarketService(provider);
+        MarketService service = new MarketService(provider, PROPERTIES, new SimpleMeterRegistry());
 
         assertThat(service.snapshot(List.of()).items()).isEmpty();
         assertThat(provider.europeCalls).isZero();

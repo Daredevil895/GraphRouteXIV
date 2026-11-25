@@ -22,4 +22,9 @@ public class PlanController {
     public PlanDtos.PlanResponse plan(@RequestBody PlanDtos.PlanRequest request) {
         return planService.plan(request);
     }
+
+    @PostMapping("/model")
+    public PlanDtos.PlanModelResponse model(@RequestBody PlanDtos.PlanRequest request) {
+        return planService.planModel(request);
+    }
 }

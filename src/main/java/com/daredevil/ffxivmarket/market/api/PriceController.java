@@ -35,9 +35,10 @@ public class PriceController {
     @GetMapping
     public List<PriceDtos.ItemPrice> prices(
             @RequestParam(required = false) String items,
-            @RequestParam(defaultValue = "false") boolean hq) {
+            @RequestParam(defaultValue = "false") boolean hq,
+            @RequestParam(defaultValue = "false") boolean refresh) {
         List<Integer> ids = parseIds(items);
-        MarketModels.MarketSnapshot snapshot = market.snapshot(ids);
+        MarketModels.MarketSnapshot snapshot = market.snapshot(ids, refresh);
         return ids.stream()
                 .map(id -> toPrice(id, snapshot, hq))
                 .toList();
