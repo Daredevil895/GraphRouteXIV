@@ -29,11 +29,22 @@ export function SettingsPanel() {
   const plansCount = usePlannerStore((store) => store.plans.length)
   const pricesAsOf = usePlannerStore((store) => store.pricesAsOf)
   const dirty = usePlannerStore((store) => store.dirty)
+  const solverProgress = usePlannerStore((store) => store.solverProgress)
   const calculate = usePlannerStore((store) => store.calculate)
+  const cancelSolve = usePlannerStore((store) => store.cancelSolve)
 
   const groups = getHomeWorldGroups(meta)
-  const busy = status === 'loading' || isRefreshing
+  const busy = status === 'loading' || isRefreshing || solverProgress !== null
   const disabled = targets.length === 0 || busy
+
+  const progressLabel = solverProgress
+    ? solverProgress.phase === 'loading'
+      ? t('settings.loadingSolver')
+      : t('settings.solverProgress', {
+          done: solverProgress.k ?? 0,
+          total: solverProgress.total ?? 0,
+        })
+    : null
 
   const minutes = pricesAsOf ? minutesSince(pricesAsOf, now) : 0
   const pricesLine = pricesAsOf
@@ -125,10 +136,15 @@ export function SettingsPanel() {
             onClick={() => void calculate()}
             disabled={disabled}
           >
-            {status === 'loading' || isRefreshing ? (
+            {progressLabel ? (
               <>
                 <span className="spinner" aria-hidden="true" />
-                {status === 'loading' ? t('settings.calculating') : t('settings.calculating')}
+                {progressLabel}
+              </>
+            ) : status === 'loading' || isRefreshing ? (
+              <>
+                <span className="spinner" aria-hidden="true" />
+                {t('settings.calculating')}
               </>
             ) : plansCount > 0 ? (
               t('settings.recalculate')
@@ -137,23 +153,29 @@ export function SettingsPanel() {
             )}
           </button>
 
+          {solverProgress ? (
+            <button type="button" className="btn btnBlock" onClick={cancelSolve}>
+              {t('settings.cancel')}
+            </button>
+          ) : null}
+
           <button
             type="button"
             className="btn btnBlock"
             onClick={() => void calculate({ refresh: true })}
             disabled={disabled}
           >
-            {isRefreshing ? (
-              <>
-                <span className="spinner" aria-hidden="true" />
-                {t('settings.refreshing')}
-              </>
-            ) : (
-              <>
-                <RefreshIcon size={15} />
-                {t('settings.refresh')}
-              </>
-            )}
+            <RefreshIcon size={15} />
+            {t('settings.refresh')}
+          </button>
+
+          <button
+            type="button"
+            className={`btn btnBlock ${styles.serverButton}`}
+            onClick={() => void calculate({ server: true })}
+            disabled={disabled}
+          >
+            {t('settings.serverFallback')}
           </button>
         </div>
 

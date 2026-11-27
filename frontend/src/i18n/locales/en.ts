@@ -42,7 +42,11 @@ export default {
     refresh: 'Refresh prices',
     refreshing: 'Refreshing…',
     calculating: 'Calculating…',
-    takesTime: 'Solving on the server, up to a few seconds.',
+    takesTime: 'The solver runs in your browser; the first calculation loads the WASM module.',
+    loadingSolver: 'Loading solver…',
+    solverProgress: 'Solver {{done}}/{{total}}',
+    cancel: 'Cancel',
+    serverFallback: 'Calculate on server',
     dirty: 'Settings changed — recalculate the plan.',
   },
   prices: {
@@ -88,6 +92,11 @@ export default {
     copyLeftovers: 'Leftovers',
     copyVendors: 'NPC vendors',
     copyCraftLine: '{{name}} ×{{runs}} ({{produced}} pcs)',
+    computedAt: 'Plan computed {{time}}',
+    stalePrices:
+      'Prices have not changed since {{pricesTime}}. Showing the plan computed {{computedAt}}.',
+    serverMode: 'server',
+    partialSolve: 'Time budget reached: the plan list may be incomplete.',
   },
   errors: {
     title: 'Could not build the plan',
@@ -99,6 +108,7 @@ export default {
     prices: 'Market prices are temporarily unavailable.',
     server: 'Server error. Try again later.',
     network: 'Cannot reach the server. Check that the API is running.',
+    solver: 'The in-browser solver failed. Try again or calculate on the server.',
     unknown: 'Unknown error.',
     retry: 'Try again',
     detail: 'Details',

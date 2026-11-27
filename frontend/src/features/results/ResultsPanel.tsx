@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { AlertIcon } from '../../components/Icons'
 import { useNow } from '../../hooks/useNow'
 import { describeError } from '../../lib/errorMessage'
-import { formatTime, minutesSince } from '../../lib/format'
+import { formatDateTime, formatDateTimeSeconds, formatTime, minutesSince } from '../../lib/format'
 import { getHomeWorlds } from '../../lib/worlds'
 import { usePlannerStore, type AppError } from '../../store/planner'
 import { ParetoList } from './ParetoList'
@@ -14,9 +14,10 @@ interface ErrorNoticeProps {
   error: AppError
   onRetry: () => void
   onRaiseLimit: (moves: number) => void
+  onServer?: () => void
 }
 
-function ErrorNotice({ error, onRetry, onRaiseLimit }: ErrorNoticeProps) {
+function ErrorNotice({ error, onRetry, onRaiseLimit, onServer }: ErrorNoticeProps) {
   const { t } = useTranslation()
   const current = error.maxMoves ?? 0
   const nextLimit = error.kind === 'infeasible' ? Math.min(20, current + 2) : null
@@ -46,6 +47,11 @@ function ErrorNotice({ error, onRetry, onRaiseLimit }: ErrorNoticeProps) {
           <button type="button" className="btn" onClick={onRetry}>
             {t('errors.retry')}
           </button>
+          {onServer && error.kind === 'solver' ? (
+            <button type="button" className="btn" onClick={onServer}>
+              {t('settings.serverFallback')}
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
@@ -64,6 +70,10 @@ export function ResultsPanel() {
   const selectedPlan = usePlannerStore((store) => store.selectedPlan)
   const warnings = usePlannerStore((store) => store.warnings)
   const pricesAsOf = usePlannerStore((store) => store.pricesAsOf)
+  const computedAt = usePlannerStore((store) => store.computedAt)
+  const stale = usePlannerStore((store) => store.stale)
+  const solverMode = usePlannerStore((store) => store.solverMode)
+  const solverTruncated = usePlannerStore((store) => store.solverTruncated)
   const selectPlan = usePlannerStore((store) => store.selectPlan)
   const calculate = usePlannerStore((store) => store.calculate)
   const setMaxMoves = usePlannerStore((store) => store.setMaxMoves)
@@ -73,6 +83,8 @@ export function ResultsPanel() {
   const plan = plans[selectedPlan] ?? plans[0]
   const homeWorldName =
     getHomeWorlds(meta).find((world) => world.id === homeWorldId)?.name ?? null
+  const computedAtIso = computedAt ? new Date(computedAt).toISOString() : null
+  const allWarnings = solverTruncated ? [t('results.partialSolve'), ...warnings] : warnings
 
   if (status === 'idle' || (status === 'success' && plans.length === 0)) {
     return (
@@ -123,6 +135,7 @@ export function ResultsPanel() {
               setMaxMoves(moves)
               void calculate()
             }}
+            onServer={() => void calculate({ server: true })}
           />
         </div>
       </section>
@@ -150,15 +163,34 @@ export function ResultsPanel() {
           <p className="hint">{t('results.subtitle')}</p>
         </div>
         <div className={styles.headMeta}>
+          {solverMode === 'server' ? (
+            <span className="badge">{t('results.serverMode')}</span>
+          ) : null}
           {isRefreshing ? (
             <span className={styles.busy}>
               <span className="spinner" aria-hidden="true" />
               {t('settings.calculating')}
             </span>
           ) : null}
+          {computedAtIso ? (
+            <span className={styles.pricesLine}>
+              {t('results.computedAt', {
+                time: formatDateTimeSeconds(computedAtIso, i18n.language),
+              })}
+            </span>
+          ) : null}
           {pricesLine ? <span className={styles.pricesLine}>{pricesLine}</span> : null}
         </div>
       </header>
+
+      {stale && pricesAsOf && computedAtIso ? (
+        <p className={styles.stale} role="status">
+          {t('results.stalePrices', {
+            pricesTime: formatDateTime(pricesAsOf, i18n.language),
+            computedAt: formatDateTimeSeconds(computedAtIso, i18n.language),
+          })}
+        </p>
+      ) : null}
 
       {error ? (
         <ErrorNotice
@@ -168,16 +200,17 @@ export function ResultsPanel() {
             setMaxMoves(moves)
             void calculate()
           }}
+          onServer={() => void calculate({ server: true })}
         />
       ) : null}
 
       {dirty ? <p className={styles.dirty}>{t('settings.dirty')}</p> : null}
 
-      {warnings.length > 0 ? (
+      {allWarnings.length > 0 ? (
         <div className={styles.warnings}>
           <div className={styles.warningsTitle}>{t('results.warnings')}</div>
           <ul>
-            {warnings.map((warning, position) => (
+            {allWarnings.map((warning, position) => (
               <li key={`${warning}-${position}`}>{warning}</li>
             ))}
           </ul>

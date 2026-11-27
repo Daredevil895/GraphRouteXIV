@@ -1,4 +1,4 @@
-import type { ItemSummary, MetaResponse, PlanRequest, PlanResponse } from './types'
+import type { ItemSummary, MetaResponse, PlanModelResponse, PlanRequest, PlanResponse } from './types'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -59,6 +59,18 @@ export function searchItems(query: string, signal?: AbortSignal): Promise<ItemSu
 
 export function fetchPlans(body: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
   return request<PlanResponse>('/api/v1/plans', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+}
+
+export function fetchPlanModel(
+  body: PlanRequest,
+  signal?: AbortSignal,
+): Promise<PlanModelResponse> {
+  return request<PlanModelResponse>('/api/v1/plans/model', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

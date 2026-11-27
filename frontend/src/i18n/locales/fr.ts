@@ -42,7 +42,11 @@ export default {
     refresh: 'Actualiser les prix',
     refreshing: 'Actualisation…',
     calculating: 'Calcul…',
-    takesTime: 'Le solveur tourne sur le serveur, quelques secondes au plus.',
+    takesTime: 'Le solveur tourne dans votre navigateur ; le premier calcul charge le module WASM.',
+    loadingSolver: 'Chargement du solveur…',
+    solverProgress: 'Solveur {{done}}/{{total}}',
+    cancel: 'Annuler',
+    serverFallback: 'Calculer sur le serveur',
     dirty: 'Paramètres modifiés — recalculez le plan.',
   },
   prices: {
@@ -88,6 +92,11 @@ export default {
     copyLeftovers: 'Restes',
     copyVendors: 'Vendeurs PNJ',
     copyCraftLine: '{{name}} ×{{runs}} ({{produced}} pièces)',
+    computedAt: 'Plan calculé {{time}}',
+    stalePrices:
+      "Les prix n'ont pas changé depuis {{pricesTime}}. Plan calculé le {{computedAt}}.",
+    serverMode: 'serveur',
+    partialSolve: 'Budget de temps atteint : la liste peut être incomplète.',
   },
   errors: {
     title: 'Impossible de construire le plan',
@@ -99,6 +108,7 @@ export default {
     prices: 'Prix temporairement indisponibles.',
     server: 'Erreur serveur. Réessayez plus tard.',
     network: "Serveur injoignable. Vérifiez que l'API est lancée.",
+    solver: 'Le solveur intégré a échoué. Réessayez ou calculez sur le serveur.',
     unknown: 'Erreur inconnue.',
     retry: 'Réessayer',
     detail: 'Détails',

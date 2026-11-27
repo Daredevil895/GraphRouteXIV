@@ -42,7 +42,11 @@ export default {
     refresh: 'Preise aktualisieren',
     refreshing: 'Aktualisiere…',
     calculating: 'Berechne…',
-    takesTime: 'Der Solver läuft auf dem Server, höchstens ein paar Sekunden.',
+    takesTime: 'Der Solver läuft im Browser; die erste Berechnung lädt das WASM-Modul.',
+    loadingSolver: 'Solver wird geladen…',
+    solverProgress: 'Solver {{done}}/{{total}}',
+    cancel: 'Abbrechen',
+    serverFallback: 'Auf dem Server berechnen',
     dirty: 'Einstellungen geändert — Plan neu berechnen.',
   },
   prices: {
@@ -88,6 +92,11 @@ export default {
     copyLeftovers: 'Reste',
     copyVendors: 'NPC-Händler',
     copyCraftLine: '{{name}} ×{{runs}} ({{produced}} Stk.)',
+    computedAt: 'Plan berechnet {{time}}',
+    stalePrices:
+      'Preise unverändert seit {{pricesTime}}. Angezeigt wird der Plan vom {{computedAt}}.',
+    serverMode: 'Server',
+    partialSolve: 'Zeitbudget erreicht: Die Liste ist möglicherweise unvollständig.',
   },
   errors: {
     title: 'Plan konnte nicht erstellt werden',
@@ -99,6 +108,7 @@ export default {
     prices: 'Preise vorübergehend nicht verfügbar.',
     server: 'Serverfehler. Später erneut versuchen.',
     network: 'Server nicht erreichbar. Läuft die API?',
+    solver: 'Der interne Solver ist fehlgeschlagen. Erneut versuchen oder auf dem Server berechnen.',
     unknown: 'Unbekannter Fehler.',
     retry: 'Erneut versuchen',
     detail: 'Details',

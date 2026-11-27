@@ -10,9 +10,11 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "compare": "FFXIV_COMPARE=1 vitest run src/test/compare.integration.test.ts",
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@bubblyworld/highs-ts": "^1.4.1",
     "@fontsource-variable/inter": "^5.3.0",
     "i18next": "^27.2.9",
     "react": "^19.3.1",

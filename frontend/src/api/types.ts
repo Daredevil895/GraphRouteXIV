@@ -80,3 +80,56 @@ export interface PlanResponse {
   plans: PlanOption[]
   warnings: string[]
 }
+
+// Response of POST /api/v1/plans/model — the MILP input for the client solver.
+
+export interface PlanModelWorld {
+  id: number
+  name: string
+  dataCenterId: string
+  physicalDc: string
+  region: string
+}
+
+export interface PlanModelItem {
+  itemId: number
+  name: string
+  demand: number
+}
+
+export interface PlanModelIngredient {
+  itemId: number
+  amount: number
+}
+
+export interface PlanModelRecipe {
+  id: number
+  resultItemId: number
+  yield: number
+  ingredients: PlanModelIngredient[]
+}
+
+export interface PlanModelLot {
+  itemId: number
+  worldId: number
+  pricePerUnit: number
+  quantity: number
+  total: number
+}
+
+export interface PlanModelVendor {
+  itemId: number
+  price: number
+}
+
+export interface PlanModelResponse {
+  pricesAsOf: string
+  homeWorldId: number
+  maxMoves: number
+  worlds: PlanModelWorld[]
+  items: PlanModelItem[]
+  recipes: PlanModelRecipe[]
+  lots: PlanModelLot[]
+  vendors: PlanModelVendor[]
+  warnings: string[]
+}

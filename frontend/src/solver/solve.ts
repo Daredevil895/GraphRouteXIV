@@ -1,0 +1,309 @@
+import type {
+  CraftStep,
+  Leftover,
+  PlanModelResponse,
+  PlanOption,
+  Purchase,
+} from '../api/types'
+import { buildMip, type BuiltMip } from './model'
+
+export interface SolveProgress {
+  phase: 'loading' | 'solving'
+  k?: number
+  total?: number
+}
+
+export interface SolveOptions {
+  maxMoves?: number
+  timeLimitSec?: number
+  budgetMs?: number
+  onProgress?: (progress: SolveProgress) => void
+  isCancelled?: () => boolean
+}
+
+export interface SolveOutcome {
+  plans: PlanOption[]
+  truncated: boolean
+  cancelled: boolean
+  elapsedMs: number
+}
+
+export class SolverInfeasibleError extends Error {
+  readonly code = 'infeasible'
+
+  constructor(message = 'No feasible plan') {
+    super(message)
+    this.name = 'SolverInfeasibleError'
+  }
+}
+
+export class SolverRuntimeError extends Error {
+  readonly code = 'solver'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'SolverRuntimeError'
+  }
+}
+
+interface SelectedLot {
+  ref: BuiltMip['lots'][number]
+}
+
+function nameOf(mip: BuiltMip, itemId: number): string {
+  return mip.itemNames.get(itemId) ?? `Item #${itemId}`
+}
+
+function worldNameOf(mip: BuiltMip, worldId: number): string {
+  return mip.worldNames.get(worldId) ?? `World #${worldId}`
+}
+
+function computeRoute(mip: BuiltMip, visitedWorldIds: Set<number>): number {
+  let eu = 0
+  let materia = 0
+  for (const worldId of visitedWorldIds) {
+    if (worldId === mip.homeWorldId) {
+      continue
+    }
+    if (mip.worldDataCenters.get(worldId) === 'materia') {
+      materia += 1
+    } else {
+      eu += 1
+    }
+  }
+  const anyEu = eu > 0 ? 1 : 0
+  const anyMat = materia > 0 ? 1 : 0
+  const both = anyEu === 1 && anyMat === 1 ? 1 : 0
+  return eu + materia + anyEu + 7 * anyMat - both
+}
+
+function buildPlan(
+  mip: BuiltMip,
+  values: Float64Array,
+  totalCost: number,
+): PlanOption {
+  const purchases: Purchase[] = []
+  const bought = new Map<number, number>()
+  const visitedWorldIds = new Set<number>([mip.homeWorldId])
+
+  const selectedLots: SelectedLot[] = []
+  for (const ref of mip.lots) {
+    if (values[ref.column] > 0.5) {
+      selectedLots.push({ ref })
+    }
+  }
+
+  for (const selected of selectedLots) {
+    const { lot } = selected.ref
+    purchases.push({
+      worldId: lot.worldId,
+      world: worldNameOf(mip, lot.worldId),
+      itemId: lot.itemId,
+      itemName: nameOf(mip, lot.itemId),
+      quantity: lot.quantity,
+      unitPrice: lot.pricePerUnit,
+      lineTotal: lot.pricePerUnit * lot.quantity,
+    })
+    bought.set(lot.itemId, (bought.get(lot.itemId) ?? 0) + lot.quantity)
+    visitedWorldIds.add(lot.worldId)
+  }
+
+  for (const ref of mip.vendors) {
+    const quantity = Math.max(0, Math.round(values[ref.column]))
+    if (quantity === 0) {
+      continue
+    }
+    purchases.push({
+      worldId: 0,
+      world: 'NPC vendor',
+      itemId: ref.itemId,
+      itemName: nameOf(mip, ref.itemId),
+      quantity,
+      unitPrice: ref.price,
+      lineTotal: ref.price * quantity,
+    })
+    bought.set(ref.itemId, (bought.get(ref.itemId) ?? 0) + quantity)
+  }
+
+  purchases.sort((left, right) => {
+    if (left.world !== right.world) {
+      return left.world < right.world ? -1 : 1
+    }
+    if (left.itemName !== right.itemName) {
+      return left.itemName < right.itemName ? -1 : 1
+    }
+    return left.itemId - right.itemId
+  })
+
+  const crafts: CraftStep[] = []
+  const produced = new Map<number, number>()
+  const consumed = new Map<number, number>()
+  for (const ref of mip.recipes) {
+    const runs = Math.max(0, Math.round(values[ref.column]))
+    if (runs === 0) {
+      continue
+    }
+    const { recipe } = ref
+    crafts.push({
+      itemId: recipe.resultItemId,
+      itemName: nameOf(mip, recipe.resultItemId),
+      runs,
+      yield: recipe.yield,
+      produced: runs * recipe.yield,
+    })
+    produced.set(
+      recipe.resultItemId,
+      (produced.get(recipe.resultItemId) ?? 0) + runs * recipe.yield,
+    )
+    for (const ingredient of recipe.ingredients) {
+      consumed.set(
+        ingredient.itemId,
+        (consumed.get(ingredient.itemId) ?? 0) + runs * ingredient.amount,
+      )
+    }
+  }
+
+  const leftovers: Leftover[] = []
+  for (const itemId of mip.itemIds) {
+    const left =
+      (bought.get(itemId) ?? 0) +
+      (produced.get(itemId) ?? 0) -
+      (consumed.get(itemId) ?? 0) -
+      (mip.demand.get(itemId) ?? 0)
+    if (left > 0) {
+      leftovers.push({
+        itemId,
+        itemName: nameOf(mip, itemId),
+        quantity: left,
+      })
+    }
+  }
+
+  const worlds = [...visitedWorldIds]
+    .sort((left, right) => {
+      if (left === mip.homeWorldId) {
+        return -1
+      }
+      if (right === mip.homeWorldId) {
+        return 1
+      }
+      return left - right
+    })
+    .map((worldId) => worldNameOf(mip, worldId))
+
+  return {
+    moves: computeRoute(mip, visitedWorldIds),
+    totalCost,
+    purchases,
+    crafts,
+    leftovers,
+    worlds,
+  }
+}
+
+export async function solvePareto(
+  model: PlanModelResponse,
+  options: SolveOptions = {},
+): Promise<SolveOutcome> {
+  const maxMoves = Math.max(0, Math.min(20, options.maxMoves ?? model.maxMoves ?? 8))
+  const timeLimitSec = options.timeLimitSec ?? 0.4
+  const budgetMs = options.budgetMs ?? 8_000
+  const total = maxMoves + 1
+  const startedAt = performance.now()
+  let cancelled = false
+
+  options.onProgress?.({ phase: 'loading' })
+
+  const { HiGHS } = await import('@bubblyworld/highs-ts')
+  const highs = await HiGHS.create({ console: { log: null, error: null } })
+
+  try {
+    highs.setParam('time_limit', timeLimitSec)
+    highs.setParam('mip_rel_gap', 0)
+    highs.setParam('output_flag', false)
+
+    const mip = buildMip(model, maxMoves)
+    const plans: PlanOption[] = []
+    let bestCost = Number.POSITIVE_INFINITY
+    let truncated = false
+
+    for (let k = 0; k <= maxMoves; k += 1) {
+      if (options.isCancelled?.()) {
+        cancelled = true
+        break
+      }
+      if (performance.now() - startedAt > budgetMs) {
+        truncated = k <= maxMoves
+        break
+      }
+
+      mip.raw.rowUpper[mip.routeRow] = k
+      highs.setParam('time_limit', timeLimitSec)
+      highs.passModel(mip.raw)
+
+      const result = await highs.solve()
+
+      options.onProgress?.({ phase: 'solving', k: k + 1, total })
+
+      if (statusHasSolution(result.status)) {
+        const values = highs.getSolutionValues()
+        if (values.length === mip.raw.numCol) {
+          const totalCost =
+            typeof result.objective === 'number' && Number.isFinite(result.objective)
+              ? Math.round(result.objective)
+              : Math.round(objectiveFromValues(mip, values))
+
+          if (totalCost < bestCost) {
+            plans.push(buildPlan(mip, values, totalCost))
+            bestCost = totalCost
+          }
+        }
+      }
+    }
+
+    if (cancelled) {
+      return {
+        plans,
+        truncated,
+        cancelled: true,
+        elapsedMs: Math.round(performance.now() - startedAt),
+      }
+    }
+
+    if (plans.length === 0) {
+      if (truncated) {
+        throw new SolverRuntimeError('Solver time budget exceeded before finding a plan')
+      }
+      throw new SolverInfeasibleError(
+        `No feasible plan within ${maxMoves} moves`,
+      )
+    }
+
+    return {
+      plans,
+      truncated,
+      cancelled: false,
+      elapsedMs: Math.round(performance.now() - startedAt),
+    }
+  } finally {
+    highs.free()
+  }
+}
+
+function statusHasSolution(status: string): boolean {
+  return (
+    status === 'optimal' ||
+    status === 'feasible' ||
+    status === 'timelimit' ||
+    status === 'objectivebound' ||
+    status === 'solutionlimit'
+  )
+}
+
+function objectiveFromValues(mip: BuiltMip, values: Float64Array): number {
+  let objective = 0
+  for (let column = 0; column < mip.raw.numCol; column += 1) {
+    objective += mip.raw.colCost[column] * values[column]
+  }
+  return objective
+}

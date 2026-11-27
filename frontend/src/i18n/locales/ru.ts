@@ -44,7 +44,11 @@ export default {
     refresh: 'Обновить цены',
     refreshing: 'Обновление…',
     calculating: 'Расчёт…',
-    takesTime: 'Солвер работает на сервере, до нескольких секунд.',
+    takesTime: 'Солвер работает в браузере; при первом расчёте загружается WASM-модуль.',
+    loadingSolver: 'Загрузка солвера…',
+    solverProgress: 'Солвер {{done}}/{{total}}',
+    cancel: 'Отмена',
+    serverFallback: 'Посчитать на сервере',
     dirty: 'Параметры изменились — пересчитайте план.',
   },
   prices: {
@@ -92,6 +96,11 @@ export default {
     copyLeftovers: 'Остатки',
     copyVendors: 'NPC-вендоры',
     copyCraftLine: '{{name}} ×{{runs}} ({{produced}} шт.)',
+    computedAt: 'Расчёт от {{time}}',
+    stalePrices:
+      'Цены не обновлялись с {{pricesTime}}. Показан расчёт от {{computedAt}}.',
+    serverMode: 'сервер',
+    partialSolve: 'Бюджет времени исчерпан: список планов может быть неполным.',
   },
   errors: {
     title: 'Не удалось построить план',
@@ -103,6 +112,7 @@ export default {
     prices: 'Цены временно недоступны.',
     server: 'Ошибка сервера. Попробуйте позже.',
     network: 'Сервер недоступен. Проверьте, что API запущен.',
+    solver: 'Встроенный солвер не справился. Повторите или посчитайте на сервере.',
     unknown: 'Неизвестная ошибка.',
     retry: 'Повторить',
     detail: 'Подробности',

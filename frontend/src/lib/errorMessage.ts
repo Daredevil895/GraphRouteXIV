@@ -18,6 +18,8 @@ export function describeError(error: AppError, t: TFunction): string {
       return t('errors.network')
     case 'server':
       return t('errors.server')
+    case 'solver':
+      return t('errors.solver')
     default:
       return t('errors.unknown')
   }
