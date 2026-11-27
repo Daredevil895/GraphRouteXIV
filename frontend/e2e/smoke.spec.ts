@@ -13,5 +13,6 @@ test('search, add a target, calculate and show copy action', async ({ page }) =>
   await page.getByRole('button', { name: 'Calculate plan' }).click()
 
   await expect(page.getByRole('button', { name: 'Copy list' })).toBeVisible({ timeout: 40_000 })
-  await expect(page.getByText(/Prices as of/).first()).toBeVisible()
+  await expect(page.getByTestId('price-freshness').first()).toBeVisible()
+  await expect(page.getByText(/Plan computed/).first()).toBeVisible()
 })

@@ -63,7 +63,7 @@ export function SearchPanel() {
 
       <div className="cardBody">
         <div className={styles.searchWrap}>
-          <SearchIcon className={styles.searchIcon} size={15} />
+          <SearchIcon className={styles.searchIcon} size={16} />
           <input
             type="search"
             className={`input ${styles.input}`}
@@ -94,7 +94,7 @@ export function SearchPanel() {
               const added = addedIds.has(item.id)
               return (
                 <li key={item.id} className={styles.result}>
-                  <ItemIcon src={item.iconUrl} size={28} />
+                  <ItemIcon src={item.iconUrl} size={32} />
                   <span className={styles.meta}>
                     <span className={styles.name}>{item.name}</span>
                     <span className={styles.tags}>
@@ -113,7 +113,7 @@ export function SearchPanel() {
                     }
                     title={added ? t('search.added') : t('search.add', { name: item.name })}
                   >
-                    {added ? <CheckIcon size={15} /> : <PlusIcon size={15} />}
+                    {added ? <CheckIcon size={16} /> : <PlusIcon size={16} />}
                   </button>
                 </li>
               )

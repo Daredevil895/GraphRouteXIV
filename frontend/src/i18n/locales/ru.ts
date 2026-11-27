@@ -53,6 +53,7 @@ export default {
   },
   prices: {
     asOf: 'Цены на {{time}}',
+    badge: 'Цены {{time}}',
     justNow: 'только что',
     minutesAgo_one: '{{count}} минуту назад',
     minutesAgo_few: '{{count}} минуты назад',

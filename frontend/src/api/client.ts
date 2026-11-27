@@ -1,4 +1,11 @@
-import type { ItemSummary, MetaResponse, PlanModelResponse, PlanRequest, PlanResponse } from './types'
+import type {
+  ItemDetails,
+  ItemSummary,
+  MetaResponse,
+  PlanModelResponse,
+  PlanRequest,
+  PlanResponse,
+} from './types'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -55,6 +62,10 @@ export function fetchMeta(signal?: AbortSignal): Promise<MetaResponse> {
 export function searchItems(query: string, signal?: AbortSignal): Promise<ItemSummary[]> {
   const params = new URLSearchParams({ q: query, limit: '20' })
   return request<ItemSummary[]>(`/api/v1/items?${params.toString()}`, { signal })
+}
+
+export function fetchItem(itemId: number, signal?: AbortSignal): Promise<ItemDetails> {
+  return request<ItemDetails>(`/api/v1/items/${itemId}`, { signal })
 }
 
 export function fetchPlans(body: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {

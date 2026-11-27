@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 
 import type { PlanOption, Purchase } from '../../api/types'
 import { CheckIcon, CopyIcon } from '../../components/Icons'
+import { ItemIcon } from '../../components/ItemIcon'
+import { useItemIcons } from '../../hooks/useItemIcons'
 import { copyText } from '../../lib/clipboard'
 import { buildPlanText } from '../../lib/copyPlan'
 import { formatGil, formatNumber } from '../../lib/format'
@@ -19,9 +21,26 @@ interface PurchaseGroupProps {
   title: string
   purchases: Purchase[]
   home: boolean
+  icons: Map<number, string>
 }
 
-function PurchaseGroup({ title, purchases, home }: PurchaseGroupProps) {
+interface ItemCellProps {
+  itemId: number
+  name: string
+  icons: Map<number, string>
+}
+
+function ItemCell({ itemId, name, icons }: ItemCellProps) {
+  const icon = icons.get(itemId)
+  return (
+    <span className={styles.itemCell}>
+      {icon ? <ItemIcon src={icon} size={24} /> : null}
+      <span className={styles.itemName}>{name}</span>
+    </span>
+  )
+}
+
+function PurchaseGroup({ title, purchases, home, icons }: PurchaseGroupProps) {
   const { t, i18n } = useTranslation()
   const total = purchases.reduce((sum, purchase) => sum + purchase.lineTotal, 0)
 
@@ -53,7 +72,9 @@ function PurchaseGroup({ title, purchases, home }: PurchaseGroupProps) {
         <tbody>
           {purchases.map((purchase, position) => (
             <tr key={`${purchase.worldId}-${purchase.itemId}-${position}`}>
-              <td>{purchase.itemName}</td>
+              <td>
+                <ItemCell itemId={purchase.itemId} name={purchase.itemName} icons={icons} />
+              </td>
               <td className="num">{formatNumber(purchase.quantity, i18n.language)}</td>
               <td className="num">
                 {formatGil(purchase.unitPrice, i18n.language, t('common.gil'))}
@@ -72,6 +93,11 @@ function PurchaseGroup({ title, purchases, home }: PurchaseGroupProps) {
 export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDetailsProps) {
   const { t, i18n } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const icons = useItemIcons([
+    ...plan.purchases.map((purchase) => purchase.itemId),
+    ...plan.crafts.map((craft) => craft.itemId),
+    ...plan.leftovers.map((leftover) => leftover.itemId),
+  ])
 
   const vendors = plan.purchases.filter((purchase) => purchase.worldId === 0)
   const byWorld = new Map<string, Purchase[]>()
@@ -112,7 +138,7 @@ export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDeta
           {t('results.planLabel', { index: index + 1 })}
         </h2>
         <button type="button" className="btn" onClick={() => void onCopy()}>
-          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+          {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
           {copied ? t('results.copied') : t('results.copy')}
         </button>
       </div>
@@ -155,7 +181,12 @@ export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDeta
         ) : (
           <>
             {vendors.length > 0 ? (
-              <PurchaseGroup title={t('results.vendors')} purchases={vendors} home={false} />
+              <PurchaseGroup
+                title={t('results.vendors')}
+                purchases={vendors}
+                home={false}
+                icons={icons}
+              />
             ) : null}
             {orderedWorlds.map((world) => (
               <PurchaseGroup
@@ -163,6 +194,7 @@ export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDeta
                 title={world}
                 purchases={byWorld.get(world) ?? []}
                 home={world === homeWorldName}
+                icons={icons}
               />
             ))}
           </>
@@ -188,7 +220,9 @@ export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDeta
             <tbody>
               {plan.crafts.map((craft) => (
                 <tr key={craft.itemId}>
-                  <td>{craft.itemName}</td>
+                  <td>
+                    <ItemCell itemId={craft.itemId} name={craft.itemName} icons={icons} />
+                  </td>
                   <td className="num">{formatNumber(craft.runs, i18n.language)}</td>
                   <td className="num">{formatNumber(craft.produced, i18n.language)}</td>
                 </tr>
@@ -204,7 +238,7 @@ export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDeta
           <ul className={styles.leftovers}>
             {plan.leftovers.map((leftover) => (
               <li key={leftover.itemId} className={styles.leftover}>
-                <span>{leftover.itemName}</span>
+                <ItemCell itemId={leftover.itemId} name={leftover.itemName} icons={icons} />
                 <span className="num">× {formatNumber(leftover.quantity, i18n.language)}</span>
               </li>
             ))}

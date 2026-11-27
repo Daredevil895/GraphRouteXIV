@@ -51,6 +51,7 @@ export default {
   },
   prices: {
     asOf: 'Preise vom {{time}}',
+    badge: 'Preise {{time}}',
     justNow: 'gerade eben',
     minutesAgo_one: 'vor {{count}} Minute',
     minutesAgo_other: 'vor {{count}} Minuten',

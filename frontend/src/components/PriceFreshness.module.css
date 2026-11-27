@@ -1,0 +1,50 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.age {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.fresh {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  color: var(--success);
+}
+
+.fresh .age {
+  color: color-mix(in srgb, var(--success) 72%, var(--text));
+}
+
+.warn {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 13%, transparent);
+  color: var(--warning);
+}
+
+.warn .age {
+  color: color-mix(in srgb, var(--warning) 78%, var(--text));
+}
+
+.old {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.old .age {
+  color: color-mix(in srgb, var(--danger) 78%, var(--text));
+}

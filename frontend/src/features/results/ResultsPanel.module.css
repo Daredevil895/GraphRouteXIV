@@ -8,7 +8,7 @@
 }
 
 .headTitle {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
@@ -78,8 +78,8 @@
 }
 
 .worldsCell {
-  max-width: 170px;
-  font-size: 12px;
+  max-width: 175px;
+  font-size: 12.5px;
   line-height: 1.35;
   color: var(--text-muted);
   white-space: normal;
@@ -87,6 +87,22 @@
 }
 
 /* Plan details */
+
+.itemCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.itemName {
+  overflow-wrap: anywhere;
+}
+
+.movesCell {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 
 .summary {
   display: grid;
@@ -115,7 +131,7 @@
 }
 
 .summaryValue {
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 650;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
@@ -123,7 +139,7 @@
 
 .summaryAccent {
   color: var(--accent);
-  font-size: 21px;
+  font-size: 22px;
 }
 
 .chips {
@@ -134,8 +150,8 @@
 }
 
 .sectionTitle {
-  margin: 18px 0 8px;
-  font-size: 11px;
+  margin: 19px 0 8px;
+  font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -167,7 +183,7 @@
 }
 
 .groupTitle {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
@@ -198,8 +214,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 11px;
-  font-size: 13px;
+  padding: 9px 11px;
+  font-size: 13.5px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -219,7 +235,7 @@
 }
 
 .emptyTitle {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -231,7 +247,7 @@
 }
 
 .skeleton {
-  height: 38px;
+  height: 40px;
   border-radius: 8px;
   background: linear-gradient(90deg, var(--bg-raised), var(--bg-hover), var(--bg-raised));
   background-size: 200% 100%;
@@ -284,7 +300,7 @@
 }
 
 .errorText {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text);
 }
 
@@ -317,7 +333,7 @@
   border: 1px solid var(--warning);
   border-radius: 10px;
   background: var(--accent-soft);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .warningsTitle {

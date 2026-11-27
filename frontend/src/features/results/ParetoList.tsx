@@ -30,7 +30,7 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
               <th scope="col" className="srOnly">
                 {t('results.selectPlan', { index: '' })}
               </th>
-              <th scope="col" className="num">
+              <th scope="col" className={styles.movesCell}>
                 {t('results.colMoves')}
               </th>
               <th scope="col" className="num">
@@ -55,7 +55,7 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
                     aria-label={t('results.selectPlan', { index: index + 1 })}
                   />
                 </td>
-                <td className="num">{formatNumber(plan.moves, i18n.language)}</td>
+                <td className={styles.movesCell}>{formatNumber(plan.moves, i18n.language)}</td>
                 <td className="num">{formatGil(plan.totalCost, i18n.language, t('common.gil'))}</td>
                 <td className={styles.worldsCell} title={plan.worlds.join(', ')}>
                   {plan.worlds.join(' · ') || t('common.dash')}

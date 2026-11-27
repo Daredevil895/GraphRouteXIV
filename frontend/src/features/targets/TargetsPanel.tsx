@@ -41,7 +41,7 @@ export function TargetsPanel() {
             {targets.map((target) => (
               <li key={target.itemId} className={styles.item}>
                 <div className={styles.head}>
-                  <ItemIcon src={target.iconUrl} size={26} />
+                  <ItemIcon src={target.iconUrl} size={30} />
                   <span className={styles.name} title={target.name}>
                     {target.name}
                   </span>
@@ -52,7 +52,7 @@ export function TargetsPanel() {
                     aria-label={t('targets.remove', { name: target.name })}
                     title={t('targets.remove', { name: target.name })}
                   >
-                    <TrashIcon size={15} />
+                    <TrashIcon size={16} />
                   </button>
                 </div>
 

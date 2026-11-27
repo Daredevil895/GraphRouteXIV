@@ -1,14 +1,14 @@
 import { useTranslation } from 'react-i18next'
 
 import { RefreshIcon } from '../../components/Icons'
+import { PriceFreshness } from '../../components/PriceFreshness'
 import { useNow } from '../../hooks/useNow'
-import { formatTime, minutesSince } from '../../lib/format'
 import { getHomeWorldGroups } from '../../lib/worlds'
 import { usePlannerStore } from '../../store/planner'
 import styles from './SettingsPanel.module.css'
 
 export function SettingsPanel() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const now = useNow(30_000)
 
   const meta = usePlannerStore((store) => store.meta)
@@ -44,13 +44,6 @@ export function SettingsPanel() {
           done: solverProgress.k ?? 0,
           total: solverProgress.total ?? 0,
         })
-    : null
-
-  const minutes = pricesAsOf ? minutesSince(pricesAsOf, now) : 0
-  const pricesLine = pricesAsOf
-    ? `${t('prices.asOf', {
-        time: formatTime(pricesAsOf, i18n.language),
-      })} · ${minutes < 1 ? t('prices.justNow') : t('prices.minutesAgo', { count: minutes })}`
     : null
 
   return (
@@ -121,9 +114,9 @@ export function SettingsPanel() {
             </span>
           </label>
 
-          {pricesLine ? (
+          {pricesAsOf ? (
             <div className={styles.prices}>
-              <span className={styles.pricesLine}>{pricesLine}</span>
+              <PriceFreshness pricesAsOf={pricesAsOf} now={now} />
               <span className="hint">{t('prices.autoNote')}</span>
             </div>
           ) : null}
@@ -165,7 +158,7 @@ export function SettingsPanel() {
             onClick={() => void calculate({ refresh: true })}
             disabled={disabled}
           >
-            <RefreshIcon size={15} />
+            <RefreshIcon size={16} />
             {t('settings.refresh')}
           </button>
 

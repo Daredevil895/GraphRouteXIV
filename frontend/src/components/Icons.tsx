@@ -90,3 +90,12 @@ export function AlertIcon({ size = 16, className }: IconProps) {
     </svg>
   )
 }
+
+export function ClockIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="8" {...stroke} />
+      <path d="M12 8v4.5l2.8 1.7" {...stroke} />
+    </svg>
+  )
+}

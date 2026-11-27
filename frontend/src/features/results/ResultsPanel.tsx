@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next'
 
 import { AlertIcon } from '../../components/Icons'
+import { PriceFreshness } from '../../components/PriceFreshness'
 import { useNow } from '../../hooks/useNow'
 import { describeError } from '../../lib/errorMessage'
-import { formatDateTime, formatDateTimeSeconds, formatTime, minutesSince } from '../../lib/format'
+import { formatDateTime, formatDateTimeSeconds } from '../../lib/format'
 import { getHomeWorlds } from '../../lib/worlds'
 import { usePlannerStore, type AppError } from '../../store/planner'
 import { ParetoList } from './ParetoList'
@@ -24,7 +25,7 @@ function ErrorNotice({ error, onRetry, onRaiseLimit, onServer }: ErrorNoticeProp
 
   return (
     <div className={styles.error} role="alert">
-      <AlertIcon size={18} className={styles.errorIcon} />
+      <AlertIcon size={19} className={styles.errorIcon} />
       <div className={styles.errorBody}>
         <div className={styles.errorTitle}>{t('errors.title')}</div>
         <p className={styles.errorText}>{describeError(error, t)}</p>
@@ -146,13 +147,6 @@ export function ResultsPanel() {
     return null
   }
 
-  const minutes = pricesAsOf ? minutesSince(pricesAsOf, now) : 0
-  const pricesLine = pricesAsOf
-    ? `${t('prices.asOf', {
-        time: formatTime(pricesAsOf, i18n.language),
-      })} · ${minutes < 1 ? t('prices.justNow') : t('prices.minutesAgo', { count: minutes })}`
-    : null
-
   return (
     <section aria-labelledby="results-title">
       <header className={styles.head}>
@@ -179,7 +173,7 @@ export function ResultsPanel() {
               })}
             </span>
           ) : null}
-          {pricesLine ? <span className={styles.pricesLine}>{pricesLine}</span> : null}
+          <PriceFreshness pricesAsOf={pricesAsOf} now={now} />
         </div>
       </header>
 

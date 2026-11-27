@@ -61,7 +61,7 @@ export function Header({ patch }: HeaderProps) {
             aria-label={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
             title={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
           >
-            {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+            {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
           </button>
         </div>
       </div>

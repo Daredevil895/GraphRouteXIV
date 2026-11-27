@@ -26,6 +26,14 @@ export interface ItemSummary {
   canBeHq: boolean
 }
 
+export interface ItemDetails {
+  id: number
+  name: string
+  iconUrl: string
+  marketable: boolean
+  canBeHq: boolean
+}
+
 export type LockMode = 'BUY' | 'CRAFT'
 
 export interface TargetRequest {
