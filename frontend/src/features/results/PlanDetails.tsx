@@ -34,7 +34,7 @@ function ItemCell({ itemId, name, icons }: ItemCellProps) {
   const icon = icons.get(itemId)
   return (
     <span className={styles.itemCell}>
-      {icon ? <ItemIcon src={icon} size={24} /> : null}
+      {icon ? <ItemIcon src={icon} size={31} /> : null}
       <span className={styles.itemName}>{name}</span>
     </span>
   )

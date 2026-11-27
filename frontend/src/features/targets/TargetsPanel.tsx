@@ -41,7 +41,7 @@ export function TargetsPanel() {
             {targets.map((target) => (
               <li key={target.itemId} className={styles.item}>
                 <div className={styles.head}>
-                  <ItemIcon src={target.iconUrl} size={30} />
+                  <ItemIcon src={target.iconUrl} size={39} />
                   <span className={styles.name} title={target.name}>
                     {target.name}
                   </span>

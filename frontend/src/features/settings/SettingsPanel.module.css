@@ -49,7 +49,7 @@
 }
 
 .checkLabel {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale));
 }
 
 .metaError {
@@ -85,7 +85,7 @@
 
 .dirty {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   color: var(--accent);
 }
 

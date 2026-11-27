@@ -1,9 +1,22 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useTheme } from '../hooks/useTheme'
 import { LANGUAGES, persistLanguage, type Language } from '../i18n/languages'
 import { MoonIcon, SunIcon } from './Icons'
 import styles from './Header.module.css'
+
+const FONT_SCALES = [0.9, 1, 1.1, 1.25] as const
+const FONT_SCALE_KEY = 'ffxiv-market.fontScale'
+
+function readFontScale(): number {
+  try {
+    const stored = Number(localStorage.getItem(FONT_SCALE_KEY))
+    return FONT_SCALES.find((scale) => scale === stored) ?? 1
+  } catch {
+    return 1
+  }
+}
 
 interface HeaderProps {
   patch: string | null
@@ -12,11 +25,23 @@ interface HeaderProps {
 export function Header({ patch }: HeaderProps) {
   const { t, i18n } = useTranslation()
   const { theme, toggleTheme } = useTheme()
+  const [fontScale, setFontScale] = useState(readFontScale)
 
   const onLanguageChange = (language: string) => {
     const next = language as Language
     void i18n.changeLanguage(next)
     persistLanguage(next)
+  }
+
+  const onFontScaleChange = (value: string) => {
+    const scale = Number(value)
+    setFontScale(scale)
+    document.documentElement.style.setProperty('--font-scale', String(scale))
+    try {
+      localStorage.setItem(FONT_SCALE_KEY, String(scale))
+    } catch {
+      // Ignore storage failures.
+    }
   }
 
   return (
@@ -40,6 +65,19 @@ export function Header({ patch }: HeaderProps) {
           {patch ? (
             <span className={`badge ${styles.patch}`}>{t('footer.patch', { patch })}</span>
           ) : null}
+
+          <select
+            className={`select ${styles.lang}`}
+            aria-label={t('header.textSize')}
+            value={fontScale}
+            onChange={(event) => onFontScaleChange(event.target.value)}
+          >
+            {FONT_SCALES.map((scale) => (
+              <option key={scale} value={scale}>
+                {Math.round(scale * 100)}%
+              </option>
+            ))}
+          </select>
 
           <select
             className={`select ${styles.lang}`}

@@ -7,6 +7,7 @@ export default {
     themeDark: 'Passer au thème sombre',
     themeLight: 'Passer au thème clair',
     language: "Langue de l'interface",
+    textSize: 'Taille du texte',
   },
   search: {
     title: 'Ajouter des objets',

@@ -7,6 +7,7 @@ export default {
     themeDark: 'Switch to dark theme',
     themeLight: 'Switch to light theme',
     language: 'Interface language',
+    textSize: 'Text size',
   },
   search: {
     title: 'Add items',

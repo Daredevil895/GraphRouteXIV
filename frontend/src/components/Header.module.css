@@ -12,9 +12,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  max-width: 1460px;
+  max-width: var(--layout-max);
   margin: 0 auto;
-  padding: 11px 25px;
+  padding: 11px var(--layout-pad);
 }
 
 .brand {
@@ -46,7 +46,7 @@
 
 .title {
   overflow: hidden;
-  font-size: 15.2px;
+  font-size: calc(15.2px * var(--font-scale));
   font-weight: 650;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -55,7 +55,7 @@
 
 .tagline {
   overflow: hidden;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
   color: var(--text-dim);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -73,7 +73,7 @@
   height: 32px;
   padding: 0 8px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale));
 }
 
 .patch {

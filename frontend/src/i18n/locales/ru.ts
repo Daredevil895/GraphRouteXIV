@@ -7,6 +7,7 @@ export default {
     themeDark: 'Включить тёмную тему',
     themeLight: 'Включить светлую тему',
     language: 'Язык интерфейса',
+    textSize: 'Размер текста',
   },
   search: {
     title: 'Добавить предметы',

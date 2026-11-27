@@ -17,7 +17,7 @@ import {
 } from '../solver/client'
 import type { SolveProgress } from '../solver/solve'
 
-export const MAX_TARGETS = 10
+export const MAX_TARGETS = 25
 export const DEFAULT_HOME_WORLD_ID = 39
 
 export type LockMode = 'AUTO' | ApiLockMode

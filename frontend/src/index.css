@@ -22,6 +22,11 @@
   --on-accent-focus: rgba(217, 164, 65, 0.35);
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
   --scrollbar: #3a4047;
+  --font-scale: 1;
+  --layout-max: 1400px;
+  --sidebar-width: 360px;
+  --layout-pad: 25px;
+  --layout-gap: 19px;
 }
 
 :root[data-theme='light'] {
@@ -47,6 +52,39 @@
   --scrollbar: #c9b99f;
 }
 
+/* Layout presets: HD/FullHD/QHD/2K/ultrawide. */
+@media (min-width: 1600px) {
+  :root {
+    --layout-max: 1600px;
+    --sidebar-width: 400px;
+    --layout-pad: 28px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --layout-max: 1840px;
+    --sidebar-width: 440px;
+    --layout-pad: 32px;
+  }
+}
+
+@media (min-width: 2800px) {
+  :root {
+    --layout-max: 2080px;
+    --sidebar-width: 480px;
+    --layout-pad: 36px;
+  }
+}
+
+@media (min-width: 3400px) {
+  :root {
+    --layout-max: 2240px;
+    --sidebar-width: 520px;
+    --layout-pad: 40px;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -65,7 +103,7 @@ body {
     'Segoe UI',
     Roboto,
     sans-serif;
-  font-size: 14.7px;
+  font-size: calc(14.7px * var(--font-scale));
   line-height: 1.5;
   color: var(--text);
   background:
@@ -171,7 +209,7 @@ a {
 }
 
 .cardTitle {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -195,7 +233,7 @@ a {
   border-radius: 8px;
   background: var(--bg-raised);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
   font-weight: 550;
   transition:
     background-color 120ms ease,
@@ -288,7 +326,7 @@ a {
 }
 
 .label {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--font-scale));
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -296,7 +334,7 @@ a {
 }
 
 .hint {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale));
   color: var(--text-dim);
 }
 
@@ -306,11 +344,11 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 19px;
-  padding: 0 7px;
+  min-height: 19px;
+  padding: 2px 7px;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--font-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -329,13 +367,13 @@ a {
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
 }
 
 .table th {
   padding: 8px 11px;
   border-bottom: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--font-scale));
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;

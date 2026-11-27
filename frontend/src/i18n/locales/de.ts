@@ -7,6 +7,7 @@ export default {
     themeDark: 'Zum dunklen Design wechseln',
     themeLight: 'Zum hellen Design wechseln',
     language: 'Sprache der Oberfläche',
+    textSize: 'Textgröße',
   },
   search: {
     title: 'Gegenstände hinzufügen',

@@ -94,7 +94,7 @@ export function SearchPanel() {
               const added = addedIds.has(item.id)
               return (
                 <li key={item.id} className={styles.result}>
-                  <ItemIcon src={item.iconUrl} size={32} />
+                  <ItemIcon src={item.iconUrl} size={42} />
                   <span className={styles.meta}>
                     <span className={styles.name}>{item.name}</span>
                     <span className={styles.tags}>
