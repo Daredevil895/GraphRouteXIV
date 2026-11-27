@@ -2,11 +2,16 @@ import { create } from 'zustand'
 
 import { ApiError, fetchMeta, fetchPlanModel, fetchPlans } from '../api/client'
 import type {
+  CraftStrategy,
   ItemSummary,
   LockMode as ApiLockMode,
   MetaResponse,
+  PlanModelItem,
+  PlanModelResponse,
   PlanOption,
   PlanRequest,
+  Quality,
+  UnavailableItem,
 } from '../api/types'
 import { getHomeWorlds } from '../lib/worlds'
 import {
@@ -17,7 +22,8 @@ import {
 } from '../solver/client'
 import type { SolveProgress } from '../solver/solve'
 
-export const MAX_TARGETS = 25
+export const FALLBACK_MAX_TARGETS = 40
+export const FALLBACK_MAX_MOVES = 20
 export const DEFAULT_HOME_WORLD_ID = 39
 
 export type LockMode = 'AUTO' | ApiLockMode
@@ -29,12 +35,15 @@ export interface Target {
   iconUrl: string
   quantity: number
   lock: LockMode
+  quality: Quality
+  canBeHq: boolean
 }
 
 export type AppErrorKind =
   | 'badRequest'
   | 'notFound'
   | 'infeasible'
+  | 'itemsUnavailable'
   | 'busy'
   | 'prices'
   | 'server'
@@ -47,6 +56,13 @@ export interface AppError {
   status: number
   detail?: string
   maxMoves?: number
+  items?: UnavailableItem[]
+  canCraftFallback?: boolean
+}
+
+export interface ItemsUnavailableState {
+  items: UnavailableItem[]
+  canCraftFallback: boolean
 }
 
 type Status = 'idle' | 'loading' | 'success' | 'error'
@@ -59,6 +75,8 @@ interface CachedResult {
   warnings: string[]
   mode: SolverMode
   truncated: boolean
+  strategy: CraftStrategy
+  qualityOverrides: Record<number, Quality>
 }
 
 interface PlannerState {
@@ -70,6 +88,9 @@ interface PlannerState {
   homeWorldId: number
   maxMoves: number
   includeVendors: boolean
+  craftStrategy: CraftStrategy
+  qualityOverrides: Record<number, Quality>
+  materialOptions: PlanModelItem[]
 
   status: Status
   isRefreshing: boolean
@@ -85,18 +106,30 @@ interface PlannerState {
   solverTruncated: boolean
   warnings: string[]
   selectedPlan: number
+  resultStrategy: CraftStrategy | null
+  resultQualityOverrides: Record<number, Quality>
+  itemsUnavailable: ItemsUnavailableState | null
 
   loadMeta: () => Promise<void>
   addTarget: (item: ItemSummary) => void
   removeTarget: (itemId: number) => void
   setQuantity: (itemId: number, quantity: number) => void
   setLock: (itemId: number, lock: LockMode) => void
+  setTargetQuality: (itemId: number, quality: Quality) => void
   setHomeWorld: (worldId: number) => void
   setMaxMoves: (moves: number) => void
   setIncludeVendors: (include: boolean) => void
+  setCraftStrategy: (strategy: CraftStrategy) => void
+  setQualityOverride: (itemId: number, hq: boolean) => void
+  clearQualityOverrides: () => void
+  dismissItemsUnavailable: () => void
   selectPlan: (index: number) => void
   cancelSolve: () => void
-  calculate: (options?: { refresh?: boolean; server?: boolean }) => Promise<void>
+  calculate: (options?: {
+    refresh?: boolean
+    server?: boolean
+    allowCraftFallback?: boolean
+  }) => Promise<void>
 }
 
 // Module-level cache survives component unmounts, but not a page reload.
@@ -106,12 +139,24 @@ function requestKey(body: PlanRequest): string {
   const locks = Object.fromEntries(
     Object.entries(body.locks ?? {}).sort(([left], [right]) => Number(left) - Number(right)),
   )
+  const qualityOverrides = Object.fromEntries(
+    Object.entries(body.qualityOverrides ?? {}).sort(([left], [right]) => Number(left) - Number(right)),
+  )
   return JSON.stringify({
     homeWorldId: body.homeWorldId,
-    targets: [...body.targets].sort((left, right) => left.itemId - right.itemId),
+    targets: [...body.targets]
+      .sort((left, right) => left.itemId - right.itemId || (left.quality ?? 'NQ').localeCompare(right.quality ?? 'NQ'))
+      .map((target) => ({
+        itemId: target.itemId,
+        quantity: target.quantity,
+        quality: target.quality ?? 'NQ',
+      })),
     maxMoves: body.maxMoves,
     includeVendors: body.includeVendors,
     locks,
+    craftStrategy: body.craftStrategy ?? 'AUTO',
+    allowCraftFallback: body.allowCraftFallback ?? false,
+    qualityOverrides,
   })
 }
 
@@ -130,6 +175,15 @@ function mapError(error: unknown, requestedMoves: number): AppError {
   if (error instanceof ApiError) {
     if (error.status === 0) {
       return { kind: 'network', status: 0 }
+    }
+    if (error.code === 'items_unavailable' || (error.status === 422 && error.items?.length)) {
+      return {
+        kind: 'itemsUnavailable',
+        status: error.status,
+        detail: error.detail,
+        items: error.items ?? [],
+        canCraftFallback: error.canCraftFallback ?? false,
+      }
     }
     if (error.code === 'plan_infeasible' || error.status === 422) {
       return {
@@ -163,6 +217,32 @@ function clampQuantity(quantity: number): number {
   return Math.min(999, Math.max(1, Math.round(quantity)))
 }
 
+function materialsFromModel(model: PlanModelResponse): PlanModelItem[] {
+  const ingredientIds = new Set<number>()
+  for (const recipe of model.recipes) {
+    for (const ingredient of recipe.ingredients) {
+      ingredientIds.add(ingredient.itemId)
+    }
+  }
+  return model.items
+    .filter((item) => item.canBeHq && ingredientIds.has(item.itemId))
+    .sort((left, right) => left.name.localeCompare(right.name))
+}
+
+function materialState(
+  model: PlanModelResponse,
+  current: Record<number, Quality>,
+): { materialOptions: PlanModelItem[]; qualityOverrides: Record<number, Quality> } {
+  const materialOptions = materialsFromModel(model)
+  const materialIds = new Set(materialOptions.map((item) => item.itemId))
+  const qualityOverrides = Object.fromEntries(
+    Object.entries(current).filter(
+      ([itemId, quality]) => quality === 'HQ' && materialIds.has(Number(itemId)),
+    ),
+  ) as Record<number, Quality>
+  return { materialOptions, qualityOverrides }
+}
+
 export const usePlannerStore = create<PlannerState>()((set, get) => ({
   meta: null,
   metaLoading: false,
@@ -172,6 +252,9 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
   homeWorldId: DEFAULT_HOME_WORLD_ID,
   maxMoves: 8,
   includeVendors: true,
+  craftStrategy: 'AUTO',
+  qualityOverrides: {},
+  materialOptions: [],
 
   status: 'idle',
   isRefreshing: false,
@@ -187,6 +270,9 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
   solverTruncated: false,
   warnings: [],
   selectedPlan: 0,
+  resultStrategy: null,
+  resultQualityOverrides: {},
+  itemsUnavailable: null,
 
   loadMeta: async () => {
     const state = get()
@@ -199,10 +285,12 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       const worlds = getHomeWorlds(meta)
       const current = get().homeWorldId
       const exists = worlds.some((world) => world.id === current)
+      const maxMovesLimit = meta.limits?.maxMoves ?? FALLBACK_MAX_MOVES
       set({
         meta,
         metaLoading: false,
         homeWorldId: exists ? current : (worlds[0]?.id ?? current),
+        maxMoves: Math.min(get().maxMoves, maxMovesLimit),
       })
     } catch {
       set({ metaLoading: false, metaError: true })
@@ -211,7 +299,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
 
   addTarget: (item) => {
     const state = get()
-    if (state.targets.length >= MAX_TARGETS) {
+    const maxTargets = state.meta?.limits?.maxTargets ?? FALLBACK_MAX_TARGETS
+    if (state.targets.length >= maxTargets) {
       return
     }
     if (state.targets.some((target) => target.itemId === item.id)) {
@@ -226,10 +315,13 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           iconUrl: item.iconUrl,
           quantity: 1,
           lock: 'AUTO',
+          quality: 'NQ',
+          canBeHq: item.canBeHq,
         },
       ],
       dirty: state.plans.length > 0,
       stale: false,
+      itemsUnavailable: null,
     })
   },
 
@@ -252,10 +344,15 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         dirty: false,
         isRefreshing: false,
         solverProgress: null,
+        resultStrategy: null,
+        resultQualityOverrides: {},
+        itemsUnavailable: null,
+        materialOptions: [],
+        qualityOverrides: {},
       })
       return
     }
-    set({ targets, dirty: state.plans.length > 0, stale: false })
+    set({ targets, dirty: state.plans.length > 0, stale: false, itemsUnavailable: null })
   },
 
   setQuantity: (itemId, quantity) => {
@@ -266,6 +363,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       ),
       dirty: state.plans.length > 0,
       stale: false,
+      itemsUnavailable: null,
     })
   },
 
@@ -277,6 +375,21 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       ),
       dirty: state.plans.length > 0,
       stale: false,
+      itemsUnavailable: null,
+    })
+  },
+
+  setTargetQuality: (itemId, quality) => {
+    const state = get()
+    set({
+      targets: state.targets.map((target) =>
+        target.itemId === itemId
+          ? { ...target, quality: target.canBeHq ? quality : 'NQ' }
+          : target,
+      ),
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
     })
   },
 
@@ -287,16 +400,68 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
 
   setMaxMoves: (moves) => {
     const state = get()
+    const limit = state.meta?.limits?.maxMoves ?? FALLBACK_MAX_MOVES
     set({
-      maxMoves: Math.min(20, Math.max(0, Math.round(moves))),
+      maxMoves: Math.min(limit, Math.max(0, Math.round(moves))),
       dirty: state.plans.length > 0,
       stale: false,
+      itemsUnavailable: null,
     })
   },
 
   setIncludeVendors: (include) => {
     const state = get()
-    set({ includeVendors: include, dirty: state.plans.length > 0, stale: false })
+    set({
+      includeVendors: include,
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+  },
+
+  setCraftStrategy: (craftStrategy) => {
+    const state = get()
+    set({
+      craftStrategy,
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+  },
+
+  setQualityOverride: (itemId, hq) => {
+    const state = get()
+    const qualityOverrides = { ...state.qualityOverrides }
+    if (hq) {
+      qualityOverrides[itemId] = 'HQ'
+    } else {
+      delete qualityOverrides[itemId]
+    }
+    set({
+      qualityOverrides,
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+  },
+
+  clearQualityOverrides: () => {
+    const state = get()
+    set({
+      qualityOverrides: {},
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+  },
+
+  dismissItemsUnavailable: () => {
+    const state = get()
+    set({
+      itemsUnavailable: null,
+      error: state.error?.kind === 'itemsUnavailable' ? null : state.error,
+      status: state.status === 'error' && state.plans.length === 0 ? 'idle' : state.status,
+    })
   },
 
   selectPlan: (index) => {
@@ -329,11 +494,15 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       targets: state.targets.map((target) => ({
         itemId: target.itemId,
         quantity: target.quantity,
+        quality: target.quality,
       })),
       maxMoves: state.maxMoves,
       includeVendors: state.includeVendors,
       locks,
       refresh: options?.refresh ?? false,
+      craftStrategy: state.craftStrategy,
+      allowCraftFallback: options?.allowCraftFallback ?? false,
+      qualityOverrides: state.qualityOverrides,
     }
     const key = requestKey(body)
     const hasPlans = state.plans.length > 0
@@ -344,6 +513,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       error: null,
       stale: false,
       solverTruncated: false,
+      itemsUnavailable: null,
     })
 
     try {
@@ -359,6 +529,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           warnings: response.warnings ?? [],
           mode: 'server',
           truncated: false,
+          strategy: response.craftStrategy ?? body.craftStrategy ?? 'AUTO',
+          qualityOverrides: body.qualityOverrides ?? {},
         }
         set({
           plans,
@@ -373,11 +545,24 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           solverMode: 'server',
           solverTruncated: false,
           error: null,
+          resultStrategy: cachedResult.strategy,
+          resultQualityOverrides: cachedResult.qualityOverrides,
+          itemsUnavailable: null,
         })
+
+        void fetchPlanModel(body)
+          .then((model) => {
+            set(materialState(model, get().qualityOverrides))
+          })
+          .catch(() => {
+            // The server fallback still works without the material list.
+          })
         return
       }
 
       const model = await fetchPlanModel(body)
+
+      set(materialState(model, get().qualityOverrides))
 
       if (
         cachedResult &&
@@ -398,6 +583,9 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           solverMode: cachedResult.mode,
           solverTruncated: cachedResult.truncated,
           error: null,
+          resultStrategy: cachedResult.strategy,
+          resultQualityOverrides: cachedResult.qualityOverrides,
+          itemsUnavailable: null,
         })
         return
       }
@@ -434,6 +622,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         warnings: model.warnings ?? [],
         mode: 'wasm',
         truncated: outcome.truncated,
+        strategy: model.craftStrategy ?? body.craftStrategy ?? 'AUTO',
+        qualityOverrides: body.qualityOverrides ?? {},
       }
 
       set({
@@ -449,6 +639,9 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         solverMode: 'wasm',
         solverTruncated: outcome.truncated,
         error: null,
+        resultStrategy: cachedResult.strategy,
+        resultQualityOverrides: cachedResult.qualityOverrides,
+        itemsUnavailable: null,
       })
     } catch (error) {
       if (error instanceof SolverCancelledError) {
@@ -459,10 +652,18 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         })
         return
       }
+      const appError = mapError(error, requestedMoves)
       set({
-        error: mapError(error, requestedMoves),
+        error: appError,
         status: hasPlans ? 'success' : 'error',
         isRefreshing: false,
+        itemsUnavailable:
+          appError.kind === 'itemsUnavailable'
+            ? {
+                items: appError.items ?? [],
+                canCraftFallback: appError.canCraftFallback ?? false,
+              }
+            : null,
       })
     } finally {
       set({ solverProgress: null })

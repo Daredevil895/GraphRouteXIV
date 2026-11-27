@@ -1,0 +1,128 @@
+.section {
+  margin-top: 19px;
+}
+
+.title {
+  margin: 0 0 4px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.tree,
+.children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.node,
+.leaf {
+  min-width: 0;
+}
+
+.details > .summary {
+  list-style: none;
+}
+
+.details > .summary::-webkit-details-marker {
+  display: none;
+}
+
+.summary {
+  position: relative;
+  padding-left: 16px;
+  cursor: pointer;
+}
+
+.summary::before {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  color: var(--text-dim);
+  font-size: 10px;
+  content: '▸';
+  transform: translateY(-50%);
+}
+
+.details[open] > .summary::before {
+  content: '▾';
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  min-height: 32px;
+  padding: 4px 7px;
+  border-radius: 8px;
+}
+
+.row:hover {
+  background: var(--bg-raised);
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.quantity {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.meta {
+  flex-basis: 100%;
+  margin-left: 35px;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 17px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.sourceCRAFT {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sourceBUY {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.sourceVENDOR {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+}
+
+.sourceLEFTOVER {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+}

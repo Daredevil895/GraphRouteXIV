@@ -362,6 +362,17 @@ a {
   color: var(--accent);
 }
 
+.badgeHq {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badgeNq {
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+
 /* Tables */
 
 .table {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import type { ItemSummary, PlanOption } from '../api/types'
-import { MAX_TARGETS, usePlannerStore } from '../store/planner'
+import type { ItemSummary, MetaResponse, PlanOption } from '../api/types'
+import { FALLBACK_MAX_TARGETS, usePlannerStore } from '../store/planner'
 
 const item: ItemSummary = {
   id: 5371,
@@ -21,8 +21,16 @@ const plan: PlanOption = {
   worlds: ['Omega'],
 }
 
+const meta: MetaResponse = {
+  patch: '7.58',
+  importedAt: null,
+  limits: { maxTargets: 2, maxRecipeItems: 250, maxMoves: 20 },
+  dataCenters: [],
+}
+
 beforeEach(() => {
   usePlannerStore.setState({
+    meta: null,
     targets: [],
     plans: [],
     pricesAsOf: null,
@@ -33,6 +41,11 @@ beforeEach(() => {
     error: null,
     isRefreshing: false,
     maxMoves: 8,
+    craftStrategy: 'AUTO',
+    qualityOverrides: {},
+    materialOptions: [],
+    resultQualityOverrides: {},
+    itemsUnavailable: null,
   })
 })
 
@@ -51,12 +64,46 @@ describe('planner store targets', () => {
     expect(usePlannerStore.getState().targets[0].quantity).toBe(999)
   })
 
-  it('stops at MAX_TARGETS', () => {
-    for (let index = 0; index < MAX_TARGETS + 3; index += 1) {
+  it('stops at the meta target limit', () => {
+    for (let index = 0; index < FALLBACK_MAX_TARGETS + 3; index += 1) {
       usePlannerStore.getState().addTarget({ ...item, id: item.id + index, name: `Item ${index}` })
     }
 
-    expect(usePlannerStore.getState().targets).toHaveLength(MAX_TARGETS)
+    expect(usePlannerStore.getState().targets).toHaveLength(FALLBACK_MAX_TARGETS)
+  })
+
+  it('uses the meta target limit', () => {
+    usePlannerStore.setState({ meta })
+    for (let index = 0; index < 5; index += 1) {
+      usePlannerStore.getState().addTarget({ ...item, id: item.id + index, name: `Item ${index}` })
+    }
+
+    expect(usePlannerStore.getState().targets).toHaveLength(2)
+  })
+
+  it('stores quality and blocks HQ for non-HQ items', () => {
+    usePlannerStore.getState().addTarget(item)
+    expect(usePlannerStore.getState().targets[0]).toMatchObject({ quality: 'NQ', canBeHq: true })
+
+    usePlannerStore.getState().setTargetQuality(item.id, 'HQ')
+    expect(usePlannerStore.getState().targets[0].quality).toBe('HQ')
+
+    usePlannerStore.setState({ targets: [] })
+    usePlannerStore.getState().addTarget({ ...item, canBeHq: false })
+    usePlannerStore.getState().setTargetQuality(item.id, 'HQ')
+    expect(usePlannerStore.getState().targets[0].quality).toBe('NQ')
+  })
+
+  it('toggles HQ material overrides', () => {
+    usePlannerStore.getState().setQualityOverride(item.id, true)
+    expect(usePlannerStore.getState().qualityOverrides[item.id]).toBe('HQ')
+
+    usePlannerStore.getState().setQualityOverride(item.id, false)
+    expect(usePlannerStore.getState().qualityOverrides[item.id]).toBeUndefined()
+
+    usePlannerStore.getState().setQualityOverride(item.id, true)
+    usePlannerStore.getState().clearQualityOverrides()
+    expect(usePlannerStore.getState().qualityOverrides).toEqual({})
   })
 
   it('clears an existing plan when the last target is removed', () => {

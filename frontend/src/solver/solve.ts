@@ -5,7 +5,7 @@ import type {
   PlanOption,
   Purchase,
 } from '../api/types'
-import { buildMip, type BuiltMip } from './model'
+import { buildMip, skuKey, type BuiltMip } from './model'
 
 export interface SolveProgress {
   phase: 'loading' | 'solving'
@@ -46,10 +46,6 @@ export class SolverRuntimeError extends Error {
   }
 }
 
-interface SelectedLot {
-  ref: BuiltMip['lots'][number]
-}
-
 function nameOf(mip: BuiltMip, itemId: number): string {
   return mip.itemNames.get(itemId) ?? `Item #${itemId}`
 }
@@ -86,15 +82,11 @@ function buildPlan(
   const bought = new Map<number, number>()
   const visitedWorldIds = new Set<number>([mip.homeWorldId])
 
-  const selectedLots: SelectedLot[] = []
   for (const ref of mip.lots) {
-    if (values[ref.column] > 0.5) {
-      selectedLots.push({ ref })
+    if (values[ref.column] <= 0.5) {
+      continue
     }
-  }
-
-  for (const selected of selectedLots) {
-    const { lot } = selected.ref
+    const { lot } = ref
     purchases.push({
       worldId: lot.worldId,
       world: worldNameOf(mip, lot.worldId),
@@ -103,8 +95,11 @@ function buildPlan(
       quantity: lot.quantity,
       unitPrice: lot.pricePerUnit,
       lineTotal: lot.pricePerUnit * lot.quantity,
+      hq: lot.hq,
+      vendor: null,
     })
-    bought.set(lot.itemId, (bought.get(lot.itemId) ?? 0) + lot.quantity)
+    const key = skuKey(lot.itemId, lot.hq)
+    bought.set(key, (bought.get(key) ?? 0) + lot.quantity)
     visitedWorldIds.add(lot.worldId)
   }
 
@@ -121,8 +116,11 @@ function buildPlan(
       quantity,
       unitPrice: ref.price,
       lineTotal: ref.price * quantity,
+      hq: false,
+      vendor: ref.vendor,
     })
-    bought.set(ref.itemId, (bought.get(ref.itemId) ?? 0) + quantity)
+    const key = skuKey(ref.itemId, false)
+    bought.set(key, (bought.get(key) ?? 0) + quantity)
   }
 
   purchases.sort((left, right) => {
@@ -131,6 +129,9 @@ function buildPlan(
     }
     if (left.itemName !== right.itemName) {
       return left.itemName < right.itemName ? -1 : 1
+    }
+    if (left.hq !== right.hq) {
+      return left.hq ? 1 : -1
     }
     return left.itemId - right.itemId
   })
@@ -143,38 +144,53 @@ function buildPlan(
     if (runs === 0) {
       continue
     }
-    const { recipe } = ref
+    const { recipe, hq } = ref
     crafts.push({
       itemId: recipe.resultItemId,
       itemName: nameOf(mip, recipe.resultItemId),
+      recipeId: recipe.id,
+      hq,
       runs,
       yield: recipe.yield,
       produced: runs * recipe.yield,
+      ingredients: recipe.ingredients.map((ingredient) => ({
+        itemId: ingredient.itemId,
+        itemName: nameOf(mip, ingredient.itemId),
+        amount: ingredient.amount,
+      })),
     })
-    produced.set(
-      recipe.resultItemId,
-      (produced.get(recipe.resultItemId) ?? 0) + runs * recipe.yield,
-    )
+    const resultKey = skuKey(recipe.resultItemId, hq)
+    produced.set(resultKey, (produced.get(resultKey) ?? 0) + runs * recipe.yield)
     for (const ingredient of recipe.ingredients) {
-      consumed.set(
-        ingredient.itemId,
-        (consumed.get(ingredient.itemId) ?? 0) + runs * ingredient.amount,
-      )
+      const quality = mip.ingredientQuality.get(ingredient.itemId) ?? false
+      const key = skuKey(ingredient.itemId, quality)
+      consumed.set(key, (consumed.get(key) ?? 0) + runs * ingredient.amount)
     }
   }
 
+  crafts.sort((left, right) => {
+    if (left.itemName !== right.itemName) {
+      return left.itemName < right.itemName ? -1 : 1
+    }
+    if (left.hq !== right.hq) {
+      return left.hq ? 1 : -1
+    }
+    return left.recipeId - right.recipeId
+  })
+
   const leftovers: Leftover[] = []
-  for (const itemId of mip.itemIds) {
+  for (const sku of mip.skus) {
     const left =
-      (bought.get(itemId) ?? 0) +
-      (produced.get(itemId) ?? 0) -
-      (consumed.get(itemId) ?? 0) -
-      (mip.demand.get(itemId) ?? 0)
+      (bought.get(sku.key) ?? 0) +
+      (produced.get(sku.key) ?? 0) -
+      (consumed.get(sku.key) ?? 0) -
+      (mip.demand.get(sku.key) ?? 0)
     if (left > 0) {
       leftovers.push({
-        itemId,
-        itemName: nameOf(mip, itemId),
+        itemId: sku.itemId,
+        itemName: nameOf(mip, sku.itemId),
         quantity: left,
+        hq: sku.hq,
       })
     }
   }

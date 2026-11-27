@@ -101,3 +101,50 @@
 .serverButton:hover:not(:disabled) {
   color: var(--text);
 }
+
+.materials {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+
+.materialsSummary {
+  cursor: pointer;
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 600;
+}
+
+.materialList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 240px;
+  margin: 8px 0 0;
+  padding: 0 2px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.materialRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 2px;
+  font-size: calc(12.5px * var(--font-scale));
+  cursor: pointer;
+}
+
+.materialRow input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.materialsActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}

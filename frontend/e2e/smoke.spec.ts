@@ -16,3 +16,69 @@ test('search, add a target, calculate and show copy action', async ({ page }) =>
   await expect(page.getByTestId('price-freshness').first()).toBeVisible()
   await expect(page.getByText(/Plan computed/).first()).toBeVisible()
 })
+
+test('HQ target shows quality badges and the craft tree', async ({ page }) => {
+  await page.goto('/')
+
+  const search = page.getByRole('searchbox')
+  await search.fill('walnut')
+  await page.getByRole('button', { name: 'Add Walnut Lumber' }).click()
+
+  await page.getByLabel('Quality: Walnut Lumber').selectOption('HQ')
+  await page.getByRole('button', { name: 'Calculate plan' }).click()
+
+  await expect(page.getByText('Craft and purchase tree')).toBeVisible({ timeout: 40_000 })
+  await expect(page.locator('span.badgeHq').first()).toBeVisible()
+})
+
+test('NPC vendor purchases show the NPC and zone', async ({ page }) => {
+  await page.goto('/')
+
+  const search = page.getByRole('searchbox')
+  await search.fill('gysahl')
+  await page.getByRole('button', { name: 'Add Gysahl Greens', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Calculate plan' }).click()
+
+  await expect(page.getByText('NPC vendors')).toBeVisible({ timeout: 40_000 })
+  await expect(page.getByText(/Maisenta/).first()).toBeVisible()
+  await expect(page.getByText(/New Gridania/).first()).toBeVisible()
+})
+
+test('TARGET_ONLY missing items offers a craft fallback', async ({ page }) => {
+  await page.route('**/api/v1/plans/model', async (route) => {
+    const body = route.request().postData() ?? ''
+    if (body.includes('TARGET_ONLY')) {
+      await route.fulfill({
+        status: 422,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          status: 422,
+          code: 'items_unavailable',
+          detail: 'Some required items are not available',
+          items: [
+            {
+              itemId: 200,
+              name: 'Missing Ingredient',
+              reason: 'NO_MARKET_OR_VENDOR',
+              hq: false,
+            },
+          ],
+          canCraftFallback: true,
+        }),
+      })
+      return
+    }
+    await route.continue()
+  })
+
+  await page.goto('/')
+  await page.getByRole('searchbox').fill('walnut')
+  await page.getByRole('button', { name: 'Add Walnut Lumber' }).click()
+  await page.getByLabel('Craft strategy').selectOption('TARGET_ONLY')
+  await page.getByRole('button', { name: 'Calculate plan' }).click()
+
+  await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Missing Ingredient')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Craft missing items' })).toBeVisible()
+})

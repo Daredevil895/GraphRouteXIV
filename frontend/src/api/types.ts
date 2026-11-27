@@ -11,9 +11,16 @@ export interface DataCenter {
   worlds: World[]
 }
 
+export interface MetaLimits {
+  maxTargets: number
+  maxRecipeItems: number
+  maxMoves: number
+}
+
 export interface MetaResponse {
   patch: string | null
   importedAt: string | null
+  limits?: MetaLimits
   dataCenters: DataCenter[]
 }
 
@@ -35,10 +42,13 @@ export interface ItemDetails {
 }
 
 export type LockMode = 'BUY' | 'CRAFT'
+export type Quality = 'NQ' | 'HQ'
+export type CraftStrategy = 'AUTO' | 'TARGET_ONLY' | 'FULL_TREE'
 
 export interface TargetRequest {
   itemId: number
   quantity: number
+  quality?: Quality
 }
 
 export interface PlanRequest {
@@ -48,6 +58,27 @@ export interface PlanRequest {
   includeVendors: boolean
   locks?: Record<string, LockMode>
   refresh?: boolean
+  craftStrategy?: CraftStrategy
+  allowCraftFallback?: boolean
+  qualityOverrides?: Record<number, Quality>
+}
+
+export interface VendorInfo {
+  npcId: number
+  npcName: string | null
+  npcTitle: string | null
+  zoneId: number
+  zone: string | null
+  mapId: number | null
+  x: number | null
+  y: number | null
+}
+
+export interface UnavailableItem {
+  itemId: number
+  name: string
+  reason: string
+  hq: boolean
 }
 
 export interface Purchase {
@@ -58,20 +89,32 @@ export interface Purchase {
   quantity: number
   unitPrice: number
   lineTotal: number
+  hq: boolean
+  vendor: VendorInfo | null
+}
+
+export interface CraftIngredient {
+  itemId: number
+  itemName: string
+  amount: number
 }
 
 export interface CraftStep {
   itemId: number
   itemName: string
+  recipeId: number
+  hq: boolean
   runs: number
   yield: number
   produced: number
+  ingredients: CraftIngredient[]
 }
 
 export interface Leftover {
   itemId: number
   itemName: string
   quantity: number
+  hq: boolean
 }
 
 export interface PlanOption {
@@ -85,6 +128,7 @@ export interface PlanOption {
 
 export interface PlanResponse {
   pricesAsOf: string
+  craftStrategy?: CraftStrategy
   plans: PlanOption[]
   warnings: string[]
 }
@@ -102,7 +146,14 @@ export interface PlanModelWorld {
 export interface PlanModelItem {
   itemId: number
   name: string
-  demand: number
+  canBeHq: boolean
+}
+
+export interface PlanModelDemand {
+  itemId: number
+  name: string
+  hq: boolean
+  quantity: number
 }
 
 export interface PlanModelIngredient {
@@ -120,6 +171,7 @@ export interface PlanModelRecipe {
 export interface PlanModelLot {
   itemId: number
   worldId: number
+  hq: boolean
   pricePerUnit: number
   quantity: number
   total: number
@@ -128,14 +180,18 @@ export interface PlanModelLot {
 export interface PlanModelVendor {
   itemId: number
   price: number
+  vendor: VendorInfo | null
 }
 
 export interface PlanModelResponse {
   pricesAsOf: string
+  craftStrategy?: CraftStrategy
   homeWorldId: number
   maxMoves: number
   worlds: PlanModelWorld[]
   items: PlanModelItem[]
+  demands: PlanModelDemand[]
+  qualityOverrides?: Record<string, Quality>
   recipes: PlanModelRecipe[]
   lots: PlanModelLot[]
   vendors: PlanModelVendor[]

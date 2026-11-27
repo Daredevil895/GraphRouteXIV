@@ -6,7 +6,7 @@ import type { ItemSummary } from '../../api/types'
 import { ItemIcon } from '../../components/ItemIcon'
 import { CheckIcon, PlusIcon, SearchIcon } from '../../components/Icons'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
-import { MAX_TARGETS, usePlannerStore } from '../../store/planner'
+import { FALLBACK_MAX_TARGETS, usePlannerStore } from '../../store/planner'
 import styles from './SearchPanel.module.css'
 
 interface SearchResult {
@@ -22,8 +22,11 @@ export function SearchPanel() {
   const [result, setResult] = useState<SearchResult | null>(null)
 
   const targets = usePlannerStore((store) => store.targets)
+  const maxTargets = usePlannerStore(
+    (store) => store.meta?.limits?.maxTargets ?? FALLBACK_MAX_TARGETS,
+  )
   const addTarget = usePlannerStore((store) => store.addTarget)
-  const atLimit = targets.length >= MAX_TARGETS
+  const atLimit = targets.length >= maxTargets
   const active = debounced.length >= 2
 
   useEffect(() => {
@@ -57,7 +60,7 @@ export function SearchPanel() {
           {t('search.title')}
         </h2>
         <span className="badge">
-          {targets.length}/{MAX_TARGETS}
+          {targets.length}/{maxTargets}
         </span>
       </div>
 
@@ -121,7 +124,7 @@ export function SearchPanel() {
           </ul>
         ) : null}
 
-        {atLimit ? <p className={`hint ${styles.limit}`}>{t('search.limit', { count: MAX_TARGETS })}</p> : null}
+        {atLimit ? <p className={`hint ${styles.limit}`}>{t('search.limit', { count: maxTargets })}</p> : null}
       </div>
     </section>
   )

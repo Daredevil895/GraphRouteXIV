@@ -9,19 +9,28 @@ import { getHomeWorlds } from '../../lib/worlds'
 import { usePlannerStore, type AppError } from '../../store/planner'
 import { ParetoList } from './ParetoList'
 import { PlanDetails } from './PlanDetails'
+import { UnavailableDialog } from './UnavailableDialog'
 import styles from './ResultsPanel.module.css'
 
 interface ErrorNoticeProps {
   error: AppError
+  maxMovesLimit: number
   onRetry: () => void
   onRaiseLimit: (moves: number) => void
   onServer?: () => void
 }
 
-function ErrorNotice({ error, onRetry, onRaiseLimit, onServer }: ErrorNoticeProps) {
+function ErrorNotice({
+  error,
+  maxMovesLimit,
+  onRetry,
+  onRaiseLimit,
+  onServer,
+}: ErrorNoticeProps) {
   const { t } = useTranslation()
   const current = error.maxMoves ?? 0
-  const nextLimit = error.kind === 'infeasible' ? Math.min(20, current + 2) : null
+  const nextLimit =
+    error.kind === 'infeasible' ? Math.min(maxMovesLimit, current + 2) : null
 
   return (
     <div className={styles.error} role="alert">
@@ -80,12 +89,32 @@ export function ResultsPanel() {
   const setMaxMoves = usePlannerStore((store) => store.setMaxMoves)
   const meta = usePlannerStore((store) => store.meta)
   const homeWorldId = usePlannerStore((store) => store.homeWorldId)
+  const targets = usePlannerStore((store) => store.targets)
+  const resultQualityOverrides = usePlannerStore((store) => store.resultQualityOverrides)
+  const resultStrategy = usePlannerStore((store) => store.resultStrategy)
+  const craftStrategy = usePlannerStore((store) => store.craftStrategy)
+  const itemsUnavailable = usePlannerStore((store) => store.itemsUnavailable)
+  const dismissItemsUnavailable = usePlannerStore((store) => store.dismissItemsUnavailable)
 
   const plan = plans[selectedPlan] ?? plans[0]
   const homeWorldName =
     getHomeWorlds(meta).find((world) => world.id === homeWorldId)?.name ?? null
   const computedAtIso = computedAt ? new Date(computedAt).toISOString() : null
-  const allWarnings = solverTruncated ? [t('results.partialSolve'), ...warnings] : warnings
+  const maxMovesLimit = meta?.limits?.maxMoves ?? 20
+  const allWarnings = (solverTruncated ? [t('results.partialSolve'), ...warnings] : warnings)
+    .filter(
+      (warning) =>
+        !(warning.includes('HQ crafting chance') && (plan?.crafts.length ?? 0) === 0),
+    )
+    .map((warning) => (warning.includes('HQ crafting chance') ? t('results.hqWarning') : warning))
+
+  const canCraftFallback =
+    itemsUnavailable?.canCraftFallback === true && craftStrategy === 'TARGET_ONLY'
+  const craftFallback = () => {
+    if (canCraftFallback) {
+      void calculate({ allowCraftFallback: true })
+    }
+  }
 
   if (status === 'idle' || (status === 'success' && plans.length === 0)) {
     return (
@@ -126,11 +155,21 @@ export function ResultsPanel() {
   }
 
   if (status === 'error' && error) {
+    if (error.kind === 'itemsUnavailable' && itemsUnavailable) {
+      return (
+        <UnavailableDialog
+          state={{ ...itemsUnavailable, canCraftFallback }}
+          onCraft={craftFallback}
+          onClose={dismissItemsUnavailable}
+        />
+      )
+    }
     return (
       <section className="card">
         <div className="cardBody">
           <ErrorNotice
             error={error}
+            maxMovesLimit={maxMovesLimit}
             onRetry={() => void calculate()}
             onRaiseLimit={(moves) => {
               setMaxMoves(moves)
@@ -160,6 +199,9 @@ export function ResultsPanel() {
           {solverMode === 'server' ? (
             <span className="badge">{t('results.serverMode')}</span>
           ) : null}
+          {resultStrategy ? (
+            <span className="badge">{t(`strategy.${resultStrategy}`)}</span>
+          ) : null}
           {isRefreshing ? (
             <span className={styles.busy}>
               <span className="spinner" aria-hidden="true" />
@@ -186,9 +228,10 @@ export function ResultsPanel() {
         </p>
       ) : null}
 
-      {error ? (
+      {error && error.kind !== 'itemsUnavailable' ? (
         <ErrorNotice
           error={error}
+          maxMovesLimit={maxMovesLimit}
           onRetry={() => void calculate()}
           onRaiseLimit={(moves) => {
             setMaxMoves(moves)
@@ -218,8 +261,18 @@ export function ResultsPanel() {
           index={selectedPlan}
           pricesAsOf={pricesAsOf ?? ''}
           homeWorldName={homeWorldName}
+          targets={targets}
+          qualityOverrides={resultQualityOverrides}
         />
       </div>
+
+      {itemsUnavailable ? (
+        <UnavailableDialog
+          state={{ ...itemsUnavailable, canCraftFallback }}
+          onCraft={craftFallback}
+          onClose={dismissItemsUnavailable}
+        />
+      ) : null}
     </section>
   )
 }

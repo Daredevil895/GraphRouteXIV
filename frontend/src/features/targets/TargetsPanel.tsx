@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import { ItemIcon } from '../../components/ItemIcon'
 import { TrashIcon } from '../../components/Icons'
+import type { Quality } from '../../api/types'
 import { usePlannerStore, type LockMode } from '../../store/planner'
 import styles from './TargetsPanel.module.css'
 
@@ -13,6 +14,7 @@ export function TargetsPanel() {
   const removeTarget = usePlannerStore((store) => store.removeTarget)
   const setQuantity = usePlannerStore((store) => store.setQuantity)
   const setLock = usePlannerStore((store) => store.setLock)
+  const setTargetQuality = usePlannerStore((store) => store.setTargetQuality)
 
   const lockLabel = (lock: LockMode) => {
     if (lock === 'BUY') {
@@ -68,6 +70,23 @@ export function TargetsPanel() {
                       aria-label={`${t('targets.quantity')}: ${target.name}`}
                       onChange={(event) => setQuantity(target.itemId, Number(event.target.value))}
                     />
+                  </label>
+
+                  <label className={styles.control}>
+                    <span className="label">{t('targets.quality')}</span>
+                    <select
+                      className="select"
+                      value={target.quality}
+                      disabled={!target.canBeHq}
+                      aria-label={`${t('targets.quality')}: ${target.name}`}
+                      title={target.canBeHq ? undefined : t('targets.hqUnavailable')}
+                      onChange={(event) =>
+                        setTargetQuality(target.itemId, event.target.value as Quality)
+                      }
+                    >
+                      <option value="NQ">{t('targets.qualityNq')}</option>
+                      <option value="HQ">{t('targets.qualityHq')}</option>
+                    </select>
                   </label>
 
                   <label className={styles.control}>

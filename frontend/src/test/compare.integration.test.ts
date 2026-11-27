@@ -65,6 +65,57 @@ const cases: Array<{ name: string; request: PlanRequest }> = [
       includeVendors: true,
     },
   },
+  {
+    name: 'walnut x3 HQ',
+    request: {
+      homeWorldId: 39,
+      targets: [{ itemId: 5371, quantity: 3, quality: 'HQ' }],
+      maxMoves: 4,
+      includeVendors: true,
+    },
+  },
+  {
+    name: 'broadsword x1, target only',
+    request: {
+      homeWorldId: 39,
+      targets: [{ itemId: 42870, quantity: 1 }],
+      maxMoves: 8,
+      includeVendors: true,
+      craftStrategy: 'TARGET_ONLY',
+    },
+  },
+  {
+    name: 'broadsword x1, craft + HQ ingot',
+    request: {
+      homeWorldId: 39,
+      targets: [{ itemId: 42870, quantity: 1 }],
+      maxMoves: 8,
+      includeVendors: true,
+      locks: { '42870': 'CRAFT' },
+      qualityOverrides: { 44147: 'HQ' },
+    },
+  },
+  {
+    name: 'broadsword x1, craft + HQ intermediate',
+    request: {
+      homeWorldId: 39,
+      targets: [{ itemId: 42870, quantity: 1 }],
+      maxMoves: 8,
+      includeVendors: true,
+      locks: { '42870': 'CRAFT' },
+      qualityOverrides: { 44001: 'HQ' },
+    },
+  },
+  {
+    name: 'broadsword x1, full tree',
+    request: {
+      homeWorldId: 39,
+      targets: [{ itemId: 42870, quantity: 1 }],
+      maxMoves: 8,
+      includeVendors: true,
+      craftStrategy: 'FULL_TREE',
+    },
+  },
 ]
 
 describe.skipIf(!enabled)('client MILP vs server CP-SAT', () => {

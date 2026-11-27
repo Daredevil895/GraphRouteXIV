@@ -5,6 +5,7 @@ import type {
   PlanModelResponse,
   PlanRequest,
   PlanResponse,
+  UnavailableItem,
 } from './types'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -13,19 +14,32 @@ interface ProblemBody {
   code?: string
   detail?: string
   title?: string
+  items?: UnavailableItem[]
+  canCraftFallback?: boolean
 }
 
 export class ApiError extends Error {
   readonly status: number
   readonly code?: string
   readonly detail?: string
+  readonly items?: UnavailableItem[]
+  readonly canCraftFallback?: boolean
 
-  constructor(status: number, message: string, code?: string, detail?: string) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    detail?: string,
+    items?: UnavailableItem[],
+    canCraftFallback?: boolean,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.detail = detail
+    this.items = items
+    this.canCraftFallback = canCraftFallback
   }
 }
 
@@ -49,6 +63,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       problem?.title ?? response.statusText,
       problem?.code,
       problem?.detail,
+      problem?.items,
+      problem?.canCraftFallback,
     )
   }
 

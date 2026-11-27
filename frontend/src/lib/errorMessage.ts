@@ -6,6 +6,8 @@ export function describeError(error: AppError, t: TFunction): string {
   switch (error.kind) {
     case 'infeasible':
       return t('errors.infeasible', { moves: error.maxMoves ?? 0 })
+    case 'itemsUnavailable':
+      return t('errors.itemsUnavailableText')
     case 'busy':
       return t('errors.busy')
     case 'prices':

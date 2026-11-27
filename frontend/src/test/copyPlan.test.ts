@@ -11,6 +11,7 @@ const translations: Record<string, string> = {
   'results.copyCrafts': 'Crafts',
   'results.copyLeftovers': 'Leftovers',
   'results.copyCraftLine': '{{name}} ×{{runs}} ({{produced}} pcs)',
+  'common.hq': 'HQ',
 }
 
 function fakeT(key: string, options?: Record<string, unknown>): string {
@@ -35,6 +36,8 @@ const plan: PlanOption = {
       quantity: 3,
       unitPrice: 219,
       lineTotal: 657,
+      hq: false,
+      vendor: null,
     },
     {
       worldId: 56,
@@ -44,10 +47,23 @@ const plan: PlanOption = {
       quantity: 1,
       unitPrice: 474,
       lineTotal: 474,
+      hq: false,
+      vendor: null,
     },
   ],
-  crafts: [{ itemId: 5371, itemName: 'Walnut Lumber', runs: 3, yield: 1, produced: 3 }],
-  leftovers: [{ itemId: 1, itemName: 'Wind Shard', quantity: 2 }],
+  crafts: [
+    {
+      itemId: 5371,
+      itemName: 'Walnut Lumber',
+      recipeId: 1056,
+      hq: false,
+      runs: 3,
+      yield: 1,
+      produced: 3,
+      ingredients: [],
+    },
+  ],
+  leftovers: [{ itemId: 1, itemName: 'Wind Shard', quantity: 2, hq: false }],
   worlds: ['Omega', 'Phoenix'],
 }
 
@@ -82,5 +98,44 @@ describe('buildPlanText', () => {
     })
 
     expect(text.match(/3x Walnut Lumber/g)).toHaveLength(1)
+  })
+
+  it('marks HQ items and vendor locations', () => {
+    const hqPlan: PlanOption = {
+      ...plan,
+      purchases: [
+        {
+          worldId: 0,
+          world: 'NPC vendor',
+          itemId: 4868,
+          itemName: 'Gysahl Greens',
+          quantity: 5,
+          unitPrice: 36,
+          lineTotal: 180,
+          hq: true,
+          vendor: {
+            npcId: 1001276,
+            npcName: 'Maisenta',
+            npcTitle: 'Black Rabbit Traders',
+            zoneId: 52,
+            zone: 'New Gridania',
+            mapId: 2,
+            x: 11.52,
+            y: 11.29,
+          },
+        },
+      ],
+      crafts: [],
+      leftovers: [{ itemId: 1, itemName: 'Wind Shard', quantity: 2, hq: true }],
+    }
+
+    const text = buildPlanText(hqPlan, '2026-11-26T00:10:00Z', {
+      t,
+      locale: 'en',
+      gilLabel: 'gil',
+    })
+
+    expect(text).toContain('5x Gysahl Greens [HQ] — 180 gil @ Maisenta · New Gridania · 11.52 / 11.29')
+    expect(text).toContain('Wind Shard [HQ] ×2')
   })
 })

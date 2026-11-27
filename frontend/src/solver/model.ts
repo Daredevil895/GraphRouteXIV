@@ -1,4 +1,9 @@
-import type { PlanModelLot, PlanModelRecipe, PlanModelResponse } from '../api/types'
+import type {
+  PlanModelLot,
+  PlanModelRecipe,
+  PlanModelResponse,
+  VendorInfo,
+} from '../api/types'
 
 /**
  * HiGHS treats this as +infinity in row/column bounds.
@@ -23,6 +28,12 @@ export interface RawModelLike {
   integrality: Int32Array
 }
 
+export interface MipSku {
+  key: number
+  itemId: number
+  hq: boolean
+}
+
 export interface MipLotRef {
   column: number
   lot: PlanModelLot
@@ -32,11 +43,13 @@ export interface MipVendorRef {
   column: number
   itemId: number
   price: number
+  vendor: VendorInfo | null
 }
 
 export interface MipRecipeRef {
   column: number
   recipe: PlanModelRecipe
+  hq: boolean
 }
 
 export interface MipWorldRef {
@@ -52,9 +65,10 @@ export interface BuiltMip {
   vendors: MipVendorRef[]
   recipes: MipRecipeRef[]
   worlds: MipWorldRef[]
-  itemIds: number[]
+  skus: MipSku[]
   itemNames: Map<number, string>
   demand: Map<number, number>
+  ingredientQuality: Map<number, boolean>
   worldNames: Map<number, string>
   worldDataCenters: Map<number, string>
   homeWorldId: number
@@ -71,56 +85,94 @@ const MAX_VENDOR_QUANTITY = 999
 const MAX_EU_WORLDS = 15
 const MAX_MATERIA_WORLDS = 5
 
+/** Stable key for one item quality (NQ/HQ) pair — the unit of the server balance model. */
+export function skuKey(itemId: number, hq: boolean): number {
+  return itemId * 2 + (hq ? 1 : 0)
+}
+
+export function skuFromKey(key: number): MipSku {
+  return { key, itemId: Math.floor(key / 2), hq: key % 2 === 1 }
+}
+
 export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
   const homeWorldId = model.homeWorldId
   const itemNames = new Map(model.items.map((item) => [item.itemId, item.name]))
-  const demand = new Map(model.items.map((item) => [item.itemId, item.demand]))
   const worldNames = new Map(model.worlds.map((world) => [world.id, world.name]))
   const worldDataCenters = new Map(model.worlds.map((world) => [world.id, world.dataCenterId]))
 
-  // Items: model items first, then anything referenced by lots/recipes/vendors.
-  const itemIds: number[] = []
-  const seenItems = new Set<number>()
-  const addItem = (itemId: number) => {
-    if (!seenItems.has(itemId)) {
-      seenItems.add(itemId)
-      itemIds.push(itemId)
-    }
-  }
-  for (const item of model.items) {
-    addItem(item.itemId)
-  }
-  for (const lot of model.lots) {
-    addItem(lot.itemId)
+  // Only items that participate in demand, production or consumption need
+  // balance rows. This also prunes deep TARGET_ONLY models where the server
+  // still returns lots for the full recipe tree.
+  const activeItems = new Set<number>()
+  for (const demand of model.demands) {
+    activeItems.add(demand.itemId)
   }
   for (const recipe of model.recipes) {
-    addItem(recipe.resultItemId)
+    activeItems.add(recipe.resultItemId)
     for (const ingredient of recipe.ingredients) {
-      addItem(ingredient.itemId)
+      activeItems.add(ingredient.itemId)
     }
   }
-  for (const vendor of model.vendors) {
-    addItem(vendor.itemId)
+  const itemIds = [...activeItems].sort((left, right) => left - right)
+  for (const itemId of itemIds) {
+    if (!itemNames.has(itemId)) {
+      itemNames.set(itemId, `Item #${itemId}`)
+    }
   }
 
-  // Columns: x(lots), v(vendors), u(recipes), y(worlds), anyEu, anyMat, both.
-  const lotRefs: MipLotRef[] = model.lots.map((lot, index) => ({ column: index, lot }))
+  const demand = new Map<number, number>()
+  for (const entry of model.demands) {
+    const key = skuKey(entry.itemId, entry.hq)
+    demand.set(key, (demand.get(key) ?? 0) + entry.quantity)
+  }
+
+  const ingredientQuality = new Map<number, boolean>()
+  for (const [itemId, quality] of Object.entries(model.qualityOverrides ?? {})) {
+    const parsed = Number(itemId)
+    if (Number.isFinite(parsed)) {
+      ingredientQuality.set(parsed, quality === 'HQ')
+    }
+  }
+
+  const lots = model.lots.filter((lot) => activeItems.has(lot.itemId))
+
+  // The server exposes every zone where an item is sold but supplies it from
+  // the single cheapest offer. Collapse to one vendor column per item.
+  const cheapestVendor = new Map<number, { price: number; vendor: VendorInfo | null }>()
+  for (const vendor of model.vendors) {
+    if (!activeItems.has(vendor.itemId)) {
+      continue
+    }
+    const current = cheapestVendor.get(vendor.itemId)
+    if (!current || vendor.price < current.price) {
+      cheapestVendor.set(vendor.itemId, { price: vendor.price, vendor: vendor.vendor })
+    }
+  }
+
+  // Columns: x(lots), v(vendors), uNq/uHq(recipes), y(worlds), anyEu, anyMat, both.
+  const lotRefs: MipLotRef[] = lots.map((lot, index) => ({ column: index, lot }))
   let nextColumn = lotRefs.length
 
-  const vendorRefs: MipVendorRef[] = model.vendors.map((vendor) => {
-    const ref = { column: nextColumn, itemId: vendor.itemId, price: vendor.price }
+  const vendorRefs: MipVendorRef[] = []
+  for (const itemId of [...cheapestVendor.keys()].sort((left, right) => left - right)) {
+    const offer = cheapestVendor.get(itemId)
+    if (!offer) {
+      continue
+    }
+    vendorRefs.push({ column: nextColumn, itemId, price: offer.price, vendor: offer.vendor })
     nextColumn += 1
-    return ref
-  })
+  }
 
-  const recipeRefs: MipRecipeRef[] = model.recipes.map((recipe) => {
-    const ref = { column: nextColumn, recipe }
-    nextColumn += 1
-    return ref
-  })
+  const recipeRefs: MipRecipeRef[] = []
+  for (const recipe of model.recipes) {
+    for (const hq of [false, true]) {
+      recipeRefs.push({ column: nextColumn, recipe, hq })
+      nextColumn += 1
+    }
+  }
 
   const lotWorldIds = new Set<number>()
-  for (const lot of model.lots) {
+  for (const lot of lots) {
     if (lot.worldId !== homeWorldId) {
       lotWorldIds.add(lot.worldId)
     }
@@ -164,7 +216,7 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
   const integrality = new Int32Array(numCol)
 
   for (const ref of lotRefs) {
-    colCost[ref.column] = ref.lot.total
+    colCost[ref.column] = ref.lot.pricePerUnit * ref.lot.quantity
     colLower[ref.column] = 0
     colUpper[ref.column] = 1
     integrality[ref.column] = 1
@@ -196,19 +248,24 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
 
   const rows: Row[] = []
   const balanceRow = new Map<number, Row>()
+  const skus: MipSku[] = []
   for (const itemId of itemIds) {
-    const row: Row = {
-      lower: demand.get(itemId) ?? 0,
-      upper: HIGHS_INF,
-      entries: new Map(),
+    for (const hq of [false, true]) {
+      const key = skuKey(itemId, hq)
+      const row: Row = {
+        lower: demand.get(key) ?? 0,
+        upper: HIGHS_INF,
+        entries: new Map(),
+      }
+      balanceRow.set(key, row)
+      rows.push(row)
+      skus.push({ key, itemId, hq })
     }
-    balanceRow.set(itemId, row)
-    rows.push(row)
   }
 
-  // Supply >= consumption + demand.
+  // Supply >= consumption + demand, per item/quality SKU.
   for (const ref of recipeRefs) {
-    const resultRow = balanceRow.get(ref.recipe.resultItemId)
+    const resultRow = balanceRow.get(skuKey(ref.recipe.resultItemId, ref.hq))
     if (resultRow) {
       resultRow.entries.set(
         ref.column,
@@ -216,7 +273,10 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
       )
     }
     for (const ingredient of ref.recipe.ingredients) {
-      const ingredientRow = balanceRow.get(ingredient.itemId)
+      // Ingredient quality comes from qualityOverrides and is independent of
+      // whether the recipe run produces NQ or HQ. Both run variables consume it.
+      const quality = ingredientQuality.get(ingredient.itemId) ?? false
+      const ingredientRow = balanceRow.get(skuKey(ingredient.itemId, quality))
       if (ingredientRow) {
         ingredientRow.entries.set(
           ref.column,
@@ -226,13 +286,14 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
     }
   }
   for (const ref of lotRefs) {
-    const row = balanceRow.get(ref.lot.itemId)
+    const row = balanceRow.get(skuKey(ref.lot.itemId, ref.lot.hq))
     if (row) {
       row.entries.set(ref.column, (row.entries.get(ref.column) ?? 0) + ref.lot.quantity)
     }
   }
   for (const ref of vendorRefs) {
-    const row = balanceRow.get(ref.itemId)
+    // NPC vendors only sell NQ.
+    const row = balanceRow.get(skuKey(ref.itemId, false))
     if (row) {
       row.entries.set(ref.column, (row.entries.get(ref.column) ?? 0) + 1)
     }
@@ -357,9 +418,10 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
     vendors: vendorRefs,
     recipes: recipeRefs,
     worlds: worldRefs,
-    itemIds,
+    skus,
     itemNames,
     demand,
+    ingredientQuality,
     worldNames,
     worldDataCenters,
     homeWorldId,
