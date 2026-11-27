@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.repo.ItemRepository;
+import com.daredevil.ffxivmarket.catalog.repo.VendorNpcRepository;
 import com.daredevil.ffxivmarket.catalog.repo.VendorOfferRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.config.MarketProperties;
@@ -28,6 +29,7 @@ class PlanServiceValidationTest {
             mock(MarketService.class),
             mock(ItemRepository.class),
             mock(VendorOfferRepository.class),
+            mock(VendorNpcRepository.class),
             mock(CpSatPlanner.class),
             new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
             new PlannerProperties(2, 15000, 40, 250, 20),
@@ -40,7 +42,7 @@ class PlanServiceValidationTest {
             targets.add(new PlanDtos.Target(index + 1, 1));
         }
         PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
-                39, targets, 4, true, null, false);
+                39, targets, 4, true, null, false, null, null);
 
         assertThatThrownBy(() -> service.plan(request))
                 .isInstanceOf(BadRequestException.class)

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import com.daredevil.ffxivmarket.market.MarketDataException;
+import com.daredevil.ffxivmarket.plan.ItemsUnavailableException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -48,6 +49,18 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header("Retry-After", "1")
                 .body(problem);
+    }
+
+    @ExceptionHandler(ItemsUnavailableException.class)
+    public ProblemDetail itemsUnavailable(ItemsUnavailableException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                exception.getMessage());
+        problem.setTitle("Items unavailable");
+        problem.setProperty("code", "items_unavailable");
+        problem.setProperty("items", exception.getItems());
+        problem.setProperty("canCraftFallback", exception.isCanCraftFallback());
+        return problem;
     }
 
     @ExceptionHandler(MarketDataException.class)

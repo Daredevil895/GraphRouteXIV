@@ -2,6 +2,7 @@ package com.daredevil.ffxivmarket.catalog.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -14,27 +15,41 @@ class ShopParserTest {
     private final ShopParser parser = new ShopParser();
 
     @Test
-    void keepsOnlyPureGilTradesAndCheapestPrice() throws Exception {
+    void keepsCheapestOfferPerZoneAndIgnoresNonGilTrades() throws Exception {
         JsonNode shops = JsonMapper.builder().build().readTree("""
                 [
                   {
+                    "npcs": [1, 2],
                     "trades": [
-                      {"currencies": [{"id": 1, "amount": 108}], "items": [{"id": 4594, "amount": 1}]},
-                      {"currencies": [{"id": 1, "amount": 200}], "items": [{"id": 4595, "amount": 2}]},
-                      {"currencies": [{"id": 2, "amount": 5}], "items": [{"id": 4596, "amount": 1}]}
+                      {"currencies": [{"id": 1, "amount": 50}], "items": [{"id": 100, "amount": 1}]},
+                      {"currencies": [{"id": 2, "amount": 5}], "items": [{"id": 101, "amount": 1}]}
                     ]
                   },
                   {
+                    "npcs": [3],
                     "trades": [
-                      {"currencies": [{"id": 1, "amount": 100}], "items": [{"id": 4594, "amount": 1}]}
+                      {"currencies": [{"id": 1, "amount": 40}], "items": [{"id": 100, "amount": 1}]}
                     ]
                   }
                 ]
                 """);
+        Map<Integer, Parsed.Npc> npcs = Map.of(
+                1, new Parsed.Npc(1, "One", "Shop", 10, "Zone A", 100),
+                2, new Parsed.Npc(2, "Two", "Shop", 10, "Zone A", 100),
+                3, new Parsed.Npc(3, "Three", "Shop", 20, "Zone B", 200));
 
-        Map<Integer, Long> offers = parser.cheapestGilOffers(shops);
+        List<Parsed.VendorOffer> offers = parser.gilOffers(shops, npcs);
 
-        assertThat(offers).containsEntry(4594, 100L).containsEntry(4595, 100L);
-        assertThat(offers).doesNotContainKey(4596);
+        assertThat(offers).hasSize(2);
+        assertThat(offers).anySatisfy(offer -> {
+            assertThat(offer.itemId()).isEqualTo(100);
+            assertThat(offer.zoneId()).isEqualTo(10);
+            assertThat(offer.priceGil()).isEqualTo(50);
+        });
+        assertThat(offers).anySatisfy(offer -> {
+            assertThat(offer.itemId()).isEqualTo(100);
+            assertThat(offer.zoneId()).isEqualTo(20);
+            assertThat(offer.priceGil()).isEqualTo(40);
+        });
     }
 }

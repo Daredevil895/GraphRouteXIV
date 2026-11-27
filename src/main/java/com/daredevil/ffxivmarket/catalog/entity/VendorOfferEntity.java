@@ -10,33 +10,40 @@ import jakarta.persistence.Table;
 public class VendorOfferEntity {
 
     @Id
+    private Long id;
+
     @Column(name = "item_id")
     private Integer itemId;
+
+    @Column(name = "npc_id")
+    private Integer npcId;
+
+    @Column(name = "zone_id")
+    private Integer zoneId;
 
     @Column(name = "price_gil")
     private Long priceGil;
 
-    @Column(name = "npc_name")
-    private String npcName;
-
-    private String zone;
-
     protected VendorOfferEntity() {
+    }
+
+    public Long getId() {
+        return id;
     }
 
     public Integer getItemId() {
         return itemId;
     }
 
+    public Integer getNpcId() {
+        return npcId;
+    }
+
+    public Integer getZoneId() {
+        return zoneId;
+    }
+
     public Long getPriceGil() {
         return priceGil;
-    }
-
-    public String getNpcName() {
-        return npcName;
-    }
-
-    public String getZone() {
-        return zone;
     }
 }

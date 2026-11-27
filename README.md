@@ -58,9 +58,10 @@ indivisible, so the planner may deliberately overbuy a cheap stack.
 
 ## Status
 
-M5.1 — limits in `/meta` (40 targets, 250 recipe items, 20 moves), flat craft tree
-(`recipeId` + `ingredients` in every craft), CORS for the Vite dev server.
-Next: craft strategies + buy fallback, vendor zones/names, HQ/NQ with overrides.
+M5.2 — craft strategies (`AUTO`, `TARGET_ONLY` + `allowCraftFallback`, `FULL_TREE`),
+structured `422 items_unavailable`, vendor locations (all zones, one cheapest NPC per
+zone, name/title/zone/map), `vendor` info in plans, flat craft tree, 40-target limit.
+Next: HQ/NQ with per-material overrides; vendor X/Y after map-formula calibration.
 
 ## Tuning for a 2-vCPU VPS
 

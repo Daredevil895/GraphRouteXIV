@@ -30,7 +30,8 @@ public class CatalogWriter {
     public void replaceCatalog(List<Parsed.Item> items,
                                List<Parsed.Recipe> recipes,
                                List<Parsed.Book> books,
-                               Map<Integer, Long> vendors,
+                               List<Parsed.Npc> npcs,
+                               List<Parsed.VendorOffer> vendors,
                                Set<Integer> itemIds,
                                Instant startedAt,
                                String patch) {
@@ -38,6 +39,7 @@ public class CatalogWriter {
         jdbc.update("delete from recipe_ingredient");
         jdbc.update("delete from recipe");
         jdbc.update("delete from vendor_offer");
+        jdbc.update("delete from vendor_npc");
         jdbc.update("delete from recipe_book");
         jdbc.update("delete from item");
 
@@ -88,12 +90,28 @@ public class CatalogWriter {
         batch("insert into recipe_ingredient (recipe_id, slot, item_id, amount) values (?, ?, ?, ?)",
                 ingredientRows);
 
-        List<Object[]> vendorRows = vendors.entrySet().stream()
-                .filter(entry -> itemIds.contains(entry.getKey()))
-                .map(entry -> new Object[]{entry.getKey(), entry.getValue()})
+        log.info("inserting {} vendor npcs", npcs.size());
+        batch("""
+                        insert into vendor_npc (id, name, title, zone_id, zone_name, map_id, x, y)
+                        values (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                npcs.stream()
+                        .map(npc -> new Object[]{
+                                npc.id(), npc.name(), npc.title(), npc.zoneId(),
+                                npc.zoneName(), npc.mapId(), null, null})
+                        .toList());
+
+        List<Object[]> vendorRows = vendors.stream()
+                .filter(vendor -> itemIds.contains(vendor.itemId()))
+                .map(vendor -> new Object[]{
+                        vendor.itemId(), vendor.npcId(), vendor.zoneId(), vendor.priceGil()})
                 .toList();
         log.info("inserting {} vendor offers", vendorRows.size());
-        batch("insert into vendor_offer (item_id, price_gil) values (?, ?)", vendorRows);
+        batch("""
+                        insert into vendor_offer (item_id, npc_id, zone_id, price_gil)
+                        values (?, ?, ?, ?)
+                        """,
+                vendorRows);
 
         jdbc.update("""
                         insert into import_run (started_at, finished_at, patch, items, recipes,
@@ -110,8 +128,8 @@ public class CatalogWriter {
                 vendorRows.size(),
                 "OK");
 
-        log.info("catalog replaced: items={}, recipes={}, ingredients={}, books={}, vendors={}",
-                items.size(), recipes.size(), ingredientRows.size(), books.size(), vendorRows.size());
+        log.info("catalog replaced: items={}, recipes={}, ingredients={}, books={}, npcs={}, vendors={}",
+                items.size(), recipes.size(), ingredientRows.size(), books.size(), npcs.size(), vendorRows.size());
     }
 
     private void batch(String sql, List<Object[]> rows) {

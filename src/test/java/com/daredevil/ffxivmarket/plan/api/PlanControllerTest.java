@@ -16,7 +16,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import com.daredevil.ffxivmarket.common.ApiExceptionHandler;
+import com.daredevil.ffxivmarket.plan.ItemsUnavailableException;
 import com.daredevil.ffxivmarket.plan.PlanService;
+import com.daredevil.ffxivmarket.plan.UnavailableItem;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
 
 class PlanControllerTest {
@@ -27,7 +30,9 @@ class PlanControllerTest {
     @BeforeEach
     void setUp() {
         planService = mock(PlanService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new PlanController(planService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new PlanController(planService))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .build();
     }
 
     @Test
@@ -48,6 +53,7 @@ class PlanControllerTest {
                 List.of("Omega", "Phoenix"));
         when(planService.plan(any())).thenReturn(new PlanDtos.PlanResponse(
                 Instant.parse("2026-11-27T00:00:00Z"),
+                "AUTO",
                 List.of(option),
                 List.of()));
 
@@ -61,5 +67,23 @@ class PlanControllerTest {
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemId").value(5388))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemName").value("Walnut Log"))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].amount").value(9));
+    }
+
+    @Test
+    void unavailableItemsAreStructuredForTheFrontend() throws Exception {
+        when(planService.plan(any())).thenThrow(new ItemsUnavailableException(
+                List.of(new UnavailableItem(200, "Missing Ingredient", "NO_MARKET_OR_VENDOR")),
+                true));
+
+        mockMvc.perform(post("/api/v1/plans")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"homeWorldId":39,"targets":[{"itemId":5371,"quantity":3}],"maxMoves":4}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("items_unavailable"))
+                .andExpect(jsonPath("$.items[0].itemId").value(200))
+                .andExpect(jsonPath("$.items[0].name").value("Missing Ingredient"))
+                .andExpect(jsonPath("$.canCraftFallback").value(true));
     }
 }

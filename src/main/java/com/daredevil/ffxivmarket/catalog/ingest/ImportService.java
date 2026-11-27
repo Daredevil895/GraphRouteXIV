@@ -56,20 +56,40 @@ public class ImportService {
         Set<Integer> marketable = readMarketable(downloader.path("marketable.json"));
         Map<Integer, String> uiCategories = csv.parseIdName(reader("ItemUICategory.csv"));
         Map<Integer, String> craftTypes = csv.parseIdName(reader("CraftType.csv"));
-        Map<Integer, Parsed.RecipeLevel> levels = csv.parseRecipeLevels(reader("RecipeLevelTable.csv"));
+        Map<Integer, String> placeNames = csv.parseIdName(reader("PlaceName.csv"));
+        Map<Integer, Integer> territoryPlaces = csv.parseTerritoryPlaces(reader("TerritoryType.csv"));
+        Map<Integer, Parsed.NpcName> npcNames = csv.parseNpcNames(reader("ENpcResident.csv"));
+        Map<Integer, Parsed.LevelInfo> levels = csv.parseLevels(reader("Level.csv"));
+        Map<Integer, Parsed.Npc> npcs = buildNpcs(npcNames, levels, territoryPlaces, placeNames);
+        Map<Integer, Parsed.RecipeLevel> levelsTable = csv.parseRecipeLevels(reader("RecipeLevelTable.csv"));
         List<Parsed.Book> books = csv.parseBooks(reader("SecretRecipeBook.csv"));
         List<Parsed.Item> items = csv.parseItems(reader("Item.csv"), uiCategories, marketable);
         Set<Integer> itemIds = items.stream().map(Parsed.Item::id).collect(Collectors.toSet());
-        List<Parsed.Recipe> recipes = csv.parseRecipes(reader("Recipe.csv"), levels, craftTypes, itemIds);
+        List<Parsed.Recipe> recipes = csv.parseRecipes(reader("Recipe.csv"), levelsTable, craftTypes, itemIds);
 
         log.info("parsed items={}, recipes={}, marketable={}", items.size(), recipes.size(), marketable.size());
 
         JsonNode shops = mapper.readTree(downloader.path("shops.json").toFile());
-        Map<Integer, Long> vendors = shopParser.cheapestGilOffers(shops);
-        vendors.keySet().retainAll(itemIds);
+        List<Parsed.VendorOffer> vendorOffers = shopParser.gilOffers(shops, npcs).stream()
+                .filter(offer -> itemIds.contains(offer.itemId()))
+                .toList();
+        Set<Integer> usedNpcIds = vendorOffers.stream()
+                .map(Parsed.VendorOffer::npcId)
+                .collect(Collectors.toSet());
+        List<Parsed.Npc> usedNpcs = npcs.values().stream()
+                .filter(npc -> usedNpcIds.contains(npc.id()))
+                .toList();
 
         int ingredientCount = recipes.stream().mapToInt(recipe -> recipe.ingredients().size()).sum();
-        writer.replaceCatalog(items, recipes, books, vendors, itemIds, startedAt, properties.patch());
+        writer.replaceCatalog(
+                items,
+                recipes,
+                books,
+                usedNpcs,
+                vendorOffers,
+                itemIds,
+                startedAt,
+                properties.patch());
 
         long durationMillis = Duration.between(startedAt, Instant.now()).toMillis();
         ImportSummary summary = new ImportSummary(
@@ -77,10 +97,34 @@ public class ImportService {
                 recipes.size(),
                 ingredientCount,
                 books.size(),
-                vendors.size(),
+                usedNpcs.size(),
+                vendorOffers.size(),
                 durationMillis);
         log.info("import summary: {}", summary);
         return summary;
+    }
+
+    private static Map<Integer, Parsed.Npc> buildNpcs(
+            Map<Integer, Parsed.NpcName> names,
+            Map<Integer, Parsed.LevelInfo> levels,
+            Map<Integer, Integer> territoryPlaces,
+            Map<Integer, String> placeNames) {
+        Map<Integer, Parsed.Npc> result = new java.util.HashMap<>();
+        for (Map.Entry<Integer, Parsed.NpcName> entry : names.entrySet()) {
+            int npcId = entry.getKey();
+            Parsed.LevelInfo level = levels.get(npcId);
+            Integer territoryId = level == null ? null : level.territoryId();
+            int zoneId = territoryId == null ? 0 : territoryPlaces.getOrDefault(territoryId, 0);
+            String zoneName = zoneId == 0 ? null : placeNames.get(zoneId);
+            result.put(npcId, new Parsed.Npc(
+                    npcId,
+                    entry.getValue().name(),
+                    entry.getValue().title(),
+                    zoneId,
+                    zoneName,
+                    level == null ? null : level.mapId()));
+        }
+        return result;
     }
 
     private BufferedReader reader(String name) throws IOException {
@@ -104,6 +148,7 @@ public class ImportService {
             int recipes,
             int ingredients,
             int books,
+            int npcs,
             int vendors,
             long durationMillis
     ) {

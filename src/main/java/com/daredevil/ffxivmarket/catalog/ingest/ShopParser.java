@@ -1,6 +1,8 @@
 package com.daredevil.ffxivmarket.catalog.ingest;
 
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Component;
@@ -13,15 +15,21 @@ public class ShopParser {
     private static final int GIL_CURRENCY_ID = 1;
 
     /**
-     * Teamcraft shops.json contains vendor trades. We keep only pure gil trades
-     * and remember the cheapest price per item.
+     * Teamcraft shops.json contains vendor trades. We keep only pure gil trades,
+     * expand them to the NPCs that sell them, and keep the cheapest offer per
+     * (item, zone). This keeps all accessible locations without multiplying rows
+     * for every NPC standing in the same zone.
      */
-    public Map<Integer, Long> cheapestGilOffers(JsonNode shops) {
-        Map<Integer, Long> best = new HashMap<>();
+    public List<Parsed.VendorOffer> gilOffers(JsonNode shops, Map<Integer, Parsed.Npc> npcs) {
+        Map<OfferKey, Parsed.VendorOffer> best = new LinkedHashMap<>();
         if (shops == null || !shops.isArray()) {
-            return best;
+            return List.of();
         }
         for (JsonNode shop : shops) {
+            List<Integer> npcIds = npcIds(shop);
+            if (npcIds.isEmpty()) {
+                continue;
+            }
             JsonNode trades = shop.get("trades");
             if (trades == null || !trades.isArray()) {
                 continue;
@@ -50,10 +58,38 @@ public class ShopParser {
                         continue;
                     }
                     long unitPrice = (gil + amount - 1) / amount;
-                    best.merge(itemId, unitPrice, Math::min);
+                    for (Integer npcId : npcIds) {
+                        Parsed.Npc npc = npcs.get(npcId);
+                        if (npc == null) {
+                            continue;
+                        }
+                        Parsed.VendorOffer candidate = new Parsed.VendorOffer(
+                                itemId, unitPrice, npcId, npc.zoneId());
+                        OfferKey key = new OfferKey(itemId, npc.zoneId());
+                        best.merge(key, candidate,
+                                (first, second) -> first.priceGil() <= second.priceGil() ? first : second);
+                    }
                 }
             }
         }
-        return best;
+        return List.copyOf(best.values());
+    }
+
+    private static List<Integer> npcIds(JsonNode shop) {
+        JsonNode npcs = shop.get("npcs");
+        if (npcs == null || !npcs.isArray()) {
+            return List.of();
+        }
+        List<Integer> ids = new ArrayList<>(npcs.size());
+        for (JsonNode npc : npcs) {
+            int id = npc.asInt(0);
+            if (id > 0) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    private record OfferKey(int itemId, int zoneId) {
     }
 }

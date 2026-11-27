@@ -37,6 +37,51 @@ public class CsvCatalogParser {
         return result;
     }
 
+    public Map<Integer, Parsed.NpcName> parseNpcNames(Reader reader) throws IOException {
+        Map<Integer, Parsed.NpcName> result = new LinkedHashMap<>();
+        try (CSVParser parser = FORMAT.parse(reader)) {
+            for (CSVRecord record : parser) {
+                Integer id = intOrNull(record.get("#"));
+                String name = record.get("Singular");
+                if (id == null || name == null || name.isBlank()) {
+                    continue;
+                }
+                result.put(id, new Parsed.NpcName(name.trim(), blankToNull(record.get("Title"))));
+            }
+        }
+        return result;
+    }
+
+    public Map<Integer, Integer> parseTerritoryPlaces(Reader reader) throws IOException {
+        Map<Integer, Integer> result = new LinkedHashMap<>();
+        try (CSVParser parser = FORMAT.parse(reader)) {
+            for (CSVRecord record : parser) {
+                Integer territoryId = intOrNull(record.get("#"));
+                Integer placeId = intOrNull(record.get("PlaceName"));
+                if (territoryId != null && placeId != null && placeId > 0) {
+                    result.put(territoryId, placeId);
+                }
+            }
+        }
+        return result;
+    }
+
+    public Map<Integer, Parsed.LevelInfo> parseLevels(Reader reader) throws IOException {
+        Map<Integer, Parsed.LevelInfo> result = new LinkedHashMap<>();
+        try (CSVParser parser = FORMAT.parse(reader)) {
+            for (CSVRecord record : parser) {
+                Integer npcId = intOrNull(record.get("Object"));
+                if (npcId == null || npcId <= 0) {
+                    continue;
+                }
+                result.putIfAbsent(npcId, new Parsed.LevelInfo(
+                        intOrNull(record.get("Map")),
+                        intOrNull(record.get("Territory"))));
+            }
+        }
+        return result;
+    }
+
     public Map<Integer, Parsed.RecipeLevel> parseRecipeLevels(Reader reader) throws IOException {
         Map<Integer, Parsed.RecipeLevel> result = new LinkedHashMap<>();
         try (CSVParser parser = FORMAT.parse(reader)) {
@@ -152,6 +197,10 @@ public class CsvCatalogParser {
         } catch (NumberFormatException exception) {
             return null;
         }
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static int intOrZero(String value) {

@@ -61,9 +61,33 @@ public final class Parsed {
     ) {
     }
 
+    public record NpcName(
+            String name,
+            String title
+    ) {
+    }
+
+    public record LevelInfo(
+            Integer mapId,
+            Integer territoryId
+    ) {
+    }
+
+    public record Npc(
+            int id,
+            String name,
+            String title,
+            int zoneId,
+            String zoneName,
+            Integer mapId
+    ) {
+    }
+
     public record VendorOffer(
             int itemId,
-            long priceGil
+            long priceGil,
+            int npcId,
+            int zoneId
     ) {
     }
 }

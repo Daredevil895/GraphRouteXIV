@@ -18,7 +18,28 @@ public final class PlanDtos {
             Integer maxMoves,
             Boolean includeVendors,
             Map<Integer, String> locks,
-            Boolean refresh
+            Boolean refresh,
+            String craftStrategy,
+            Boolean allowCraftFallback
+    ) {
+    }
+
+    public record VendorInfo(
+            int npcId,
+            String npcName,
+            String npcTitle,
+            int zoneId,
+            String zone,
+            Integer mapId,
+            Double x,
+            Double y
+    ) {
+    }
+
+    public record VendorOfferView(
+            int itemId,
+            long price,
+            VendorInfo vendor
     ) {
     }
 
@@ -29,7 +50,8 @@ public final class PlanDtos {
             String itemName,
             int quantity,
             int unitPrice,
-            long lineTotal
+            long lineTotal,
+            VendorInfo vendor
     ) {
     }
 
@@ -70,6 +92,7 @@ public final class PlanDtos {
 
     public record PlanResponse(
             Instant pricesAsOf,
+            String craftStrategy,
             List<PlanOption> plans,
             List<String> warnings
     ) {
@@ -116,12 +139,14 @@ public final class PlanDtos {
 
     public record VendorModel(
             int itemId,
-            long price
+            long price,
+            VendorInfo vendor
     ) {
     }
 
     public record PlanModelResponse(
             Instant pricesAsOf,
+            String craftStrategy,
             int homeWorldId,
             int maxMoves,
             List<WorldRef> worlds,
