@@ -34,9 +34,9 @@ class ShopParserTest {
                 ]
                 """);
         Map<Integer, Parsed.Npc> npcs = Map.of(
-                1, new Parsed.Npc(1, "One", "Shop", 10, "Zone A", 100),
-                2, new Parsed.Npc(2, "Two", "Shop", 10, "Zone A", 100),
-                3, new Parsed.Npc(3, "Three", "Shop", 20, "Zone B", 200));
+                1, new Parsed.Npc(1, "One", "Shop", 10, "Zone A", 100, null, null),
+                2, new Parsed.Npc(2, "Two", "Shop", 10, "Zone A", 100, null, null),
+                3, new Parsed.Npc(3, "Three", "Shop", 20, "Zone B", 200, null, null));
 
         List<Parsed.VendorOffer> offers = parser.gilOffers(shops, npcs);
 

@@ -79,7 +79,9 @@ public final class Parsed {
             String title,
             int zoneId,
             String zoneName,
-            Integer mapId
+            Integer mapId,
+            Double x,
+            Double y
     ) {
     }
 

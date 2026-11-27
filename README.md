@@ -58,9 +58,9 @@ indivisible, so the planner may deliberately overbuy a cheap stack.
 
 ## Status
 
-M5.3 — HQ/NQ as separate SKUs, per-target quality and per-material `qualityOverrides`,
-HQ crafting at the same material cost (chance not modeled, warning in response),
-NQ-only vendor offers. Next: vendor X/Y after map-formula calibration.
+M5.4 — all six backend items are in: limits, flat craft tree, strategies + fallback,
+vendor zones with coordinates, HQ/NQ with material overrides, CORS. Ready for the
+frontend rewrite.
 
 ## Tuning for a 2-vCPU VPS
 

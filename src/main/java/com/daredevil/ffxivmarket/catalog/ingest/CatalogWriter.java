@@ -98,7 +98,7 @@ public class CatalogWriter {
                 npcs.stream()
                         .map(npc -> new Object[]{
                                 npc.id(), npc.name(), npc.title(), npc.zoneId(),
-                                npc.zoneName(), npc.mapId(), null, null})
+                                npc.zoneName(), npc.mapId(), npc.x(), npc.y()})
                         .toList());
 
         List<Object[]> vendorRows = vendors.stream()

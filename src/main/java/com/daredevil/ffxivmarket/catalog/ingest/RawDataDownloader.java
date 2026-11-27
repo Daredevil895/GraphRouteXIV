@@ -45,9 +45,9 @@ public class RawDataDownloader {
         files.put("CraftType.csv", properties.dataminingBaseUrl() + "/CraftType.csv");
         files.put("ItemUICategory.csv", properties.dataminingBaseUrl() + "/ItemUICategory.csv");
         files.put("ENpcResident.csv", properties.dataminingBaseUrl() + "/ENpcResident.csv");
-        files.put("Level.csv", properties.dataminingBaseUrl() + "/Level.csv");
-        files.put("TerritoryType.csv", properties.dataminingBaseUrl() + "/TerritoryType.csv");
         files.put("PlaceName.csv", properties.dataminingBaseUrl() + "/PlaceName.csv");
+        files.put("npcs.json",
+                "https://raw.githubusercontent.com/ffxiv-teamcraft/ffxiv-teamcraft/master/libs/data/src/lib/json/npcs.json");
         files.put("shops.json", TEAMCRAFT_SHOPS);
         files.put("marketable.json", properties.universalisBaseUrl() + "/api/v2/marketable");
 

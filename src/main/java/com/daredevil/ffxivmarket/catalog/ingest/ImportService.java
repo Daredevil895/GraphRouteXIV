@@ -31,6 +31,7 @@ public class ImportService {
     private final RawDataDownloader downloader;
     private final CsvCatalogParser csv;
     private final ShopParser shopParser;
+    private final NpcPositionParser npcPositions;
     private final CatalogWriter writer;
     private final ObjectMapper mapper;
 
@@ -38,12 +39,14 @@ public class ImportService {
                          RawDataDownloader downloader,
                          CsvCatalogParser csv,
                          ShopParser shopParser,
+                         NpcPositionParser npcPositions,
                          CatalogWriter writer,
                          ObjectMapper mapper) {
         this.properties = properties;
         this.downloader = downloader;
         this.csv = csv;
         this.shopParser = shopParser;
+        this.npcPositions = npcPositions;
         this.writer = writer;
         this.mapper = mapper;
     }
@@ -57,10 +60,9 @@ public class ImportService {
         Map<Integer, String> uiCategories = csv.parseIdName(reader("ItemUICategory.csv"));
         Map<Integer, String> craftTypes = csv.parseIdName(reader("CraftType.csv"));
         Map<Integer, String> placeNames = csv.parseIdName(reader("PlaceName.csv"));
-        Map<Integer, Integer> territoryPlaces = csv.parseTerritoryPlaces(reader("TerritoryType.csv"));
         Map<Integer, Parsed.NpcName> npcNames = csv.parseNpcNames(reader("ENpcResident.csv"));
-        Map<Integer, Parsed.LevelInfo> levels = csv.parseLevels(reader("Level.csv"));
-        Map<Integer, Parsed.Npc> npcs = buildNpcs(npcNames, levels, territoryPlaces, placeNames);
+        Map<Integer, NpcPosition> positions = npcPositions.parse(downloader.path("npcs.json"));
+        Map<Integer, Parsed.Npc> npcs = buildNpcs(npcNames, positions, placeNames);
         Map<Integer, Parsed.RecipeLevel> levelsTable = csv.parseRecipeLevels(reader("RecipeLevelTable.csv"));
         List<Parsed.Book> books = csv.parseBooks(reader("SecretRecipeBook.csv"));
         List<Parsed.Item> items = csv.parseItems(reader("Item.csv"), uiCategories, marketable);
@@ -106,15 +108,13 @@ public class ImportService {
 
     private static Map<Integer, Parsed.Npc> buildNpcs(
             Map<Integer, Parsed.NpcName> names,
-            Map<Integer, Parsed.LevelInfo> levels,
-            Map<Integer, Integer> territoryPlaces,
+            Map<Integer, NpcPosition> positions,
             Map<Integer, String> placeNames) {
         Map<Integer, Parsed.Npc> result = new java.util.HashMap<>();
         for (Map.Entry<Integer, Parsed.NpcName> entry : names.entrySet()) {
             int npcId = entry.getKey();
-            Parsed.LevelInfo level = levels.get(npcId);
-            Integer territoryId = level == null ? null : level.territoryId();
-            int zoneId = territoryId == null ? 0 : territoryPlaces.getOrDefault(territoryId, 0);
+            NpcPosition position = positions.get(npcId);
+            int zoneId = position == null ? 0 : position.zoneId();
             String zoneName = zoneId == 0 ? null : placeNames.get(zoneId);
             result.put(npcId, new Parsed.Npc(
                     npcId,
@@ -122,7 +122,9 @@ public class ImportService {
                     entry.getValue().title(),
                     zoneId,
                     zoneName,
-                    level == null ? null : level.mapId()));
+                    position == null ? null : position.mapId(),
+                    position == null ? null : position.x(),
+                    position == null ? null : position.y()));
         }
         return result;
     }
