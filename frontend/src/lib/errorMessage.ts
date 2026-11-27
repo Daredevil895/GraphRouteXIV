@@ -2,10 +2,16 @@ import type { TFunction } from 'i18next'
 
 import type { AppError } from '../store/planner'
 
+/** Put the server `detail` into the main message for 400/404 (contract v2 §3). */
+function withDetail(message: string, detail?: string): string {
+  const trimmed = detail?.trim()
+  return trimmed ? `${message} ${trimmed}` : message
+}
+
 export function describeError(error: AppError, t: TFunction): string {
   switch (error.kind) {
     case 'infeasible':
-      return t('errors.infeasible', { moves: error.maxMoves ?? 0 })
+      return withDetail(t('errors.infeasible', { moves: error.maxMoves ?? 0 }), error.detail)
     case 'itemsUnavailable':
       return t('errors.itemsUnavailableText')
     case 'busy':
@@ -13,13 +19,13 @@ export function describeError(error: AppError, t: TFunction): string {
     case 'prices':
       return t('errors.prices')
     case 'notFound':
-      return t('errors.notFound')
+      return withDetail(t('errors.notFound'), error.detail)
     case 'badRequest':
-      return t('errors.badRequest')
+      return withDetail(t('errors.badRequest'), error.detail)
     case 'network':
       return t('errors.network')
     case 'server':
-      return t('errors.server')
+      return withDetail(t('errors.server'), error.detail)
     case 'solver':
       return t('errors.solver')
     default:

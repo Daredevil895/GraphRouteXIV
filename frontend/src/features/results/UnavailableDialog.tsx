@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 
 import { QualityBadge } from '../../components/QualityBadge'
+import type { UnavailableItem } from '../../api/types'
 import type { ItemsUnavailableState } from '../../store/planner'
 import styles from './UnavailableDialog.module.css'
 
@@ -8,10 +10,26 @@ interface UnavailableDialogProps {
   state: ItemsUnavailableState
   onCraft: () => void
   onClose: () => void
+  onUseNq?: () => void
 }
 
-export function UnavailableDialog({ state, onCraft, onClose }: UnavailableDialogProps) {
+function reasonText(item: UnavailableItem, t: TFunction): string {
+  switch (item.reason) {
+    case 'NO_MARKET_OR_VENDOR':
+      return t('errors.itemsUnavailableReason')
+    case 'NO_HQ_LISTINGS':
+      return t('errors.itemsUnavailableReasonNoHq')
+    case 'NOT_TRADEABLE':
+      return t('errors.itemsUnavailableReasonNotTradeable')
+    default:
+      // Older servers may send an unknown reason string; show it verbatim.
+      return item.reason
+  }
+}
+
+export function UnavailableDialog({ state, onCraft, onClose, onUseNq }: UnavailableDialogProps) {
   const { t } = useTranslation()
+  const hasNoHq = state.items.some((item) => item.reason === 'NO_HQ_LISTINGS')
 
   return (
     <div className={styles.overlay} role="presentation" onMouseDown={onClose}>
@@ -34,11 +52,7 @@ export function UnavailableDialog({ state, onCraft, onClose }: UnavailableDialog
                 {item.name}
                 <QualityBadge hq={item.hq} />
               </span>
-              <span className={styles.reason}>
-                {item.reason === 'NO_MARKET_OR_VENDOR'
-                  ? t('errors.itemsUnavailableReason')
-                  : item.reason}
-              </span>
+              <span className={styles.reason}>{reasonText(item, t)}</span>
             </li>
           ))}
         </ul>
@@ -51,6 +65,11 @@ export function UnavailableDialog({ state, onCraft, onClose }: UnavailableDialog
           {state.canCraftFallback ? (
             <button type="button" className="btn btnPrimary" onClick={onCraft}>
               {t('errors.itemsUnavailableCraft')}
+            </button>
+          ) : null}
+          {hasNoHq && onUseNq ? (
+            <button type="button" className="btn btnPrimary" onClick={onUseNq}>
+              {t('errors.itemsUnavailableUseNq')}
             </button>
           ) : null}
           <button type="button" className="btn" onClick={onClose}>

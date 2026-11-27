@@ -1,5 +1,6 @@
 package com.daredevil.ffxivmarket.catalog.api;
 
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +53,9 @@ public class MetaController {
 
         return new Dtos.MetaResponse(
                 importRun == null ? null : importRun.patch(),
-                importRun == null ? null : importRun.finishedAt(),
+                importRun == null || importRun.finishedAt() == null
+                        ? null
+                        : importRun.finishedAt().truncatedTo(ChronoUnit.MILLIS),
                 new Dtos.Limits(
                         plannerProperties.maxTargets(),
                         plannerProperties.maxRecipeItems(),

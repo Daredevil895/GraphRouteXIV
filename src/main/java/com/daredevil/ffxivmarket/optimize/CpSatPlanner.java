@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,7 +58,8 @@ public class CpSatPlanner {
         for (PlanModels.RecipeDef recipe : recipes) {
             recipeById.put(recipe.id(), recipe);
             runsNq.put(recipe.id(), model.newIntVar(0, MAX_RUNS, "un" + recipe.id()));
-            runsHq.put(recipe.id(), model.newIntVar(0, MAX_RUNS, "uh" + recipe.id()));
+            runsHq.put(recipe.id(), model.newIntVar(
+                    0, recipe.canHq() ? MAX_RUNS : 0, "uh" + recipe.id()));
         }
 
         List<PlanModels.Lot> lots = input.lots();
@@ -181,8 +183,8 @@ public class CpSatPlanner {
             return null;
         }
 
-        int moves = (int) Math.round(solver.value(route));
         long totalCost = Math.round(solver.objectiveValue());
+        boolean provenOptimal = status == CpSolverStatus.OPTIMAL;
 
         List<PlanModels.SelectedLot> selected = new ArrayList<>();
         Map<Sku, Integer> bought = new HashMap<>();
@@ -235,15 +237,40 @@ public class CpSatPlanner {
                 .sorted(Comparator.comparingInt((Integer world) -> world == input.homeWorldId() ? 0 : 1)
                         .thenComparingInt(world -> world))
                 .toList();
+        int moves = movesFromRoute(selected, input);
 
         return new PlanModels.PlannerOption(
                 moves,
                 totalCost,
+                provenOptimal,
                 List.copyOf(selected),
                 Map.copyOf(vendorQuantities),
                 List.copyOf(recipeRuns),
                 Map.copyOf(leftovers),
                 worlds);
+    }
+
+    /**
+     * B9: {@code moves} comes from the lots actually selected, not from the free
+     * {@code route} variable. The route constraint is still enforced by the solver, and
+     * since every selected lot implies its world is used, the actual cost never exceeds it.
+     */
+    private static int movesFromRoute(List<PlanModels.SelectedLot> selected,
+                                      PlanModels.PlannerInput input) {
+        Set<Integer> euWorlds = new HashSet<>();
+        Set<Integer> materiaWorlds = new HashSet<>();
+        for (PlanModels.SelectedLot chosen : selected) {
+            int worldId = chosen.lot().worldId();
+            if (worldId == input.homeWorldId()) {
+                continue;
+            }
+            if (input.materiaWorldIds().contains(worldId)) {
+                materiaWorlds.add(worldId);
+            } else {
+                euWorlds.add(worldId);
+            }
+        }
+        return RouteCost.of(euWorlds.size(), materiaWorlds.size());
     }
 
     private static void addRun(PlanModels.RecipeDef recipe,

@@ -95,6 +95,12 @@ export function SearchPanel() {
           <ul className={styles.results}>
             {shown.map((item) => {
               const added = addedIds.has(item.id)
+              const blocked = !item.marketable
+              const actionLabel = added
+                ? `${t('search.added')}: ${item.name}`
+                : blocked
+                  ? t('search.notMarketableHint', { name: item.name })
+                  : t('search.add', { name: item.name })
               return (
                 <li key={item.id} className={styles.result}>
                   <ItemIcon src={item.iconUrl} size={42} />
@@ -110,11 +116,9 @@ export function SearchPanel() {
                     type="button"
                     className="btn btnIcon"
                     onClick={() => addTarget(item)}
-                    disabled={added || atLimit}
-                    aria-label={
-                      added ? `${t('search.added')}: ${item.name}` : t('search.add', { name: item.name })
-                    }
-                    title={added ? t('search.added') : t('search.add', { name: item.name })}
+                    disabled={added || atLimit || blocked}
+                    aria-label={actionLabel}
+                    title={actionLabel}
                   >
                     {added ? <CheckIcon size={16} /> : <PlusIcon size={16} />}
                   </button>

@@ -64,6 +64,12 @@ describe('planner store targets', () => {
     expect(usePlannerStore.getState().targets[0].quantity).toBe(999)
   })
 
+  it('refuses to add non-marketable items', () => {
+    usePlannerStore.getState().addTarget({ ...item, marketable: false })
+
+    expect(usePlannerStore.getState().targets).toHaveLength(0)
+  })
+
   it('stops at the meta target limit', () => {
     for (let index = 0; index < FALLBACK_MAX_TARGETS + 3; index += 1) {
       usePlannerStore.getState().addTarget({ ...item, id: item.id + index, name: `Item ${index}` })

@@ -12,7 +12,7 @@ public final class PlanModels {
     public record IngredientDef(int itemId, int amount) {
     }
 
-    public record RecipeDef(int id, int resultItemId, int yield, List<IngredientDef> ingredients) {
+    public record RecipeDef(int id, int resultItemId, int yield, boolean canHq, List<IngredientDef> ingredients) {
     }
 
     public record RecipeGraph(
@@ -55,6 +55,7 @@ public final class PlanModels {
     public record PlannerOption(
             int moves,
             long totalCost,
+            boolean provenOptimal,
             List<SelectedLot> lots,
             Map<Integer, Integer> vendorQuantities,
             List<RecipeRun> recipeRuns,

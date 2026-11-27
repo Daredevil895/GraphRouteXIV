@@ -2,6 +2,7 @@ package com.daredevil.ffxivmarket.plan;
 
 import static java.util.stream.Collectors.toMap;
 
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -32,6 +33,7 @@ import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
 import com.daredevil.ffxivmarket.optimize.CpSatPlanner;
 import com.daredevil.ffxivmarket.optimize.LotFilter;
+import com.daredevil.ffxivmarket.optimize.ParetoFilter;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -108,7 +110,7 @@ public class PlanService {
         List<PlanModels.PlannerOption> options;
         acquirePermit();
         try {
-            options = planner.solve(toInput(prepared));
+            options = ParetoFilter.nonDominated(planner.solve(toInput(prepared)));
         } finally {
             solvePermits.release();
         }
@@ -131,11 +133,19 @@ public class PlanService {
                         prepared.vendorOffers()))
                 .toList();
 
+        List<String> warnings = new ArrayList<>(warnings(prepared));
+        if (plans.stream().anyMatch(plan -> !plan.provenOptimal())) {
+            warnings.add("At least one plan was not proven optimal within the solver time limit"
+                    + " (provenOptimal=false); a cheaper plan may exist.");
+        }
+
         return new PlanDtos.PlanResponse(
-                prepared.snapshot().fetchedAt(),
+                prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
                 prepared.strategy().name(),
+                prepared.home().id(),
+                prepared.maxMoves(),
                 plans,
-                warnings(prepared));
+                List.copyOf(warnings));
     }
 
     private PlanDtos.PlanModelResponse modelInternal(PlanDtos.PlanRequest request) {
@@ -148,6 +158,7 @@ public class PlanService {
                         world.dataCenterId(),
                         world.physicalDc(),
                         world.region()))
+                .sorted(Comparator.comparingInt(PlanDtos.WorldRef::id))
                 .toList();
 
         List<PlanDtos.ItemInfo> items = prepared.graph().itemIds().stream()
@@ -173,6 +184,7 @@ public class PlanService {
                         recipe.id(),
                         recipe.resultItemId(),
                         recipe.yield(),
+                        recipe.canHq(),
                         recipe.ingredients().stream()
                                 .map(ingredient -> new PlanDtos.IngredientModel(
                                         ingredient.itemId(),
@@ -188,16 +200,28 @@ public class PlanService {
                         lot.pricePerUnit(),
                         lot.quantity(),
                         (long) lot.pricePerUnit() * lot.quantity()))
+                .sorted(Comparator.comparingInt(PlanDtos.LotModel::itemId)
+                        .thenComparing(PlanDtos.LotModel::hq)
+                        .thenComparingInt(PlanDtos.LotModel::worldId)
+                        .thenComparingInt(PlanDtos.LotModel::pricePerUnit)
+                        .thenComparingInt(PlanDtos.LotModel::quantity))
                 .toList();
 
         List<PlanDtos.VendorModel> vendors = prepared.vendorOffers().stream()
                 .map(offer -> new PlanDtos.VendorModel(offer.itemId(), offer.price(), offer.vendor()))
-                .sorted(Comparator.comparing(PlanDtos.VendorModel::itemId)
-                        .thenComparingLong(PlanDtos.VendorModel::price))
+                .sorted(Comparator.comparingInt(PlanDtos.VendorModel::itemId)
+                        .thenComparingLong(PlanDtos.VendorModel::price)
+                        .thenComparingInt(vendor -> locationRank(vendor.vendor()))
+                        .thenComparingInt(vendor -> vendor.vendor() == null
+                                ? 0
+                                : vendor.vendor().zoneId())
+                        .thenComparingInt(vendor -> vendor.vendor() == null
+                                ? 0
+                                : vendor.vendor().npcId()))
                 .toList();
 
         return new PlanDtos.PlanModelResponse(
-                prepared.snapshot().fetchedAt(),
+                prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
                 prepared.strategy().name(),
                 prepared.home().id(),
                 prepared.maxMoves(),
@@ -216,32 +240,21 @@ public class PlanService {
 
         Map<Integer, Integer> targets = new LinkedHashMap<>();
         Map<Sku, Integer> demand = new LinkedHashMap<>();
+        Set<Integer> hqTargetItems = new HashSet<>();
         for (PlanDtos.Target target : request.targets()) {
             boolean hq = parseQuality(target.quality());
             targets.merge(target.itemId(), target.quantity(), Integer::sum);
             demand.merge(new Sku(target.itemId(), hq), target.quantity(), Integer::sum);
+            if (hq) {
+                hqTargetItems.add(target.itemId());
+            }
         }
-        int maxMoves = request.maxMoves() == null
-                ? 8
-                : Math.max(0, Math.min(request.maxMoves(), plannerProperties.maxMovesLimit()));
+        int maxMoves = request.maxMoves() == null ? 8 : request.maxMoves();
         boolean includeVendors = request.includeVendors() == null || request.includeVendors();
         boolean refresh = Boolean.TRUE.equals(request.refresh());
         CraftStrategy strategy = parseStrategy(request.craftStrategy());
         boolean allowFallback = Boolean.TRUE.equals(request.allowCraftFallback())
                 && strategy == CraftStrategy.TARGET_ONLY;
-
-        Map<Integer, Boolean> ingredientQuality = new HashMap<>();
-        if (request.qualityOverrides() != null) {
-            for (Map.Entry<Integer, String> override : request.qualityOverrides().entrySet()) {
-                ingredientQuality.put(override.getKey(), parseQuality(override.getValue()));
-            }
-        }
-        Map<Integer, String> qualityOverrides = new LinkedHashMap<>();
-        ingredientQuality.forEach((itemId, hq) -> {
-            if (hq) {
-                qualityOverrides.put(itemId, "HQ");
-            }
-        });
 
         Map<Integer, Rows.World> worldsById = catalog.findWorlds().stream()
                 .collect(toMap(Rows.World::id, world -> world));
@@ -256,6 +269,49 @@ public class PlanService {
                 .filter(world -> "materia".equals(world.dataCenterId()))
                 .map(Rows.World::id)
                 .collect(java.util.stream.Collectors.toSet());
+
+        // B3: reject unknown target ids before any provider request, not with a 502.
+        Map<Integer, ItemEntity> targetEntities = itemRepository.findAllById(targets.keySet()).stream()
+                .collect(toMap(ItemEntity::getId, item -> item));
+        for (Integer itemId : targets.keySet()) {
+            if (!targetEntities.containsKey(itemId)) {
+                throw new NotFoundException("Item " + itemId + " not found");
+            }
+        }
+        for (Integer itemId : hqTargetItems) {
+            if (!targetEntities.get(itemId).isCanBeHq()) {
+                throw new BadRequestException("Item " + itemId + " cannot be HQ");
+            }
+        }
+
+        Map<Integer, Boolean> ingredientQuality = new HashMap<>();
+        if (request.qualityOverrides() != null) {
+            Map<Integer, Boolean> parsedOverrides = new HashMap<>();
+            for (Map.Entry<Integer, String> override : request.qualityOverrides().entrySet()) {
+                parsedOverrides.put(override.getKey(), parseQuality(override.getValue()));
+            }
+            Map<Integer, ItemEntity> overrideItems = parsedOverrides.isEmpty()
+                    ? Map.of()
+                    : itemRepository.findAllById(parsedOverrides.keySet()).stream()
+                            .collect(toMap(ItemEntity::getId, item -> item));
+            for (Map.Entry<Integer, Boolean> override : parsedOverrides.entrySet()) {
+                ItemEntity item = overrideItems.get(override.getKey());
+                if (item == null) {
+                    // Unknown ids in locks/qualityOverrides are ignored without echo (contract v2).
+                    continue;
+                }
+                if (override.getValue() && !item.isCanBeHq()) {
+                    throw new BadRequestException("Item " + override.getKey() + " cannot be HQ");
+                }
+                ingredientQuality.put(override.getKey(), override.getValue());
+            }
+        }
+        Map<Integer, String> qualityOverrides = new LinkedHashMap<>();
+        ingredientQuality.forEach((itemId, hq) -> {
+            if (hq) {
+                qualityOverrides.put(itemId, "HQ");
+            }
+        });
 
         Set<Integer> buyOnly = new HashSet<>();
         Set<Integer> craftOnly = new HashSet<>();
@@ -294,10 +350,30 @@ public class PlanService {
                 .collect(toMap(ItemEntity::getId, ItemEntity::getName));
         Map<Integer, Boolean> canBeHq = itemEntities.stream()
                 .collect(toMap(ItemEntity::getId, ItemEntity::isCanBeHq));
+        PlanModels.RecipeGraph effectiveGraph = withEffectiveHq(graph, canBeHq);
 
-        MarketModels.MarketSnapshot snapshot = market.snapshot(graph.itemIds(), refresh);
+        // B3: a non-tradeable target can only be planned when it can be crafted. If it is
+        // craftable (e.g. 8032), the solver crafts it instead of failing the request.
+        List<UnavailableItem> untradeable = new ArrayList<>();
+        for (Integer itemId : targets.keySet()) {
+            ItemEntity entity = targetEntities.get(itemId);
+            boolean craftable = effectiveGraph.recipesByResult().containsKey(itemId)
+                    && !buyOnly.contains(itemId);
+            if ((entity.isUntradable() || !entity.isMarketable()) && !craftable) {
+                untradeable.add(new UnavailableItem(
+                        itemId,
+                        entity.getName(),
+                        "NOT_TRADEABLE",
+                        hqTargetItems.contains(itemId)));
+            }
+        }
+        if (!untradeable.isEmpty()) {
+            throw new ItemsUnavailableException(untradeable, false);
+        }
+
+        MarketModels.MarketSnapshot snapshot = market.snapshot(effectiveGraph.itemIds(), refresh);
         List<PlanModels.Lot> rawLots = new ArrayList<>();
-        for (int itemId : graph.itemIds()) {
+        for (int itemId : effectiveGraph.itemIds()) {
             if (craftOnly.contains(itemId)) {
                 continue;
             }
@@ -320,7 +396,7 @@ public class PlanService {
         List<PlanDtos.VendorOfferView> vendorOffersView = new ArrayList<>();
         Map<Integer, Long> vendorPrices = new HashMap<>();
         if (includeVendors) {
-            List<VendorOfferEntity> offers = vendorOffers.findAllByItemIdIn(graph.itemIds());
+            List<VendorOfferEntity> offers = vendorOffers.findAllByItemIdIn(effectiveGraph.itemIds());
             Set<Integer> npcIds = offers.stream()
                     .map(VendorOfferEntity::getNpcId)
                     .filter(java.util.Objects::nonNull)
@@ -359,8 +435,8 @@ public class PlanService {
         CraftStrategyResolver.Result resolution = CraftStrategyResolver.resolve(
                 strategy,
                 demand,
-                graph.recipes(),
-                graph.recipesByResult(),
+                effectiveGraph.recipes(),
+                effectiveGraph.recipesByResult(),
                 buyOnly,
                 craftOnly,
                 purchasable,
@@ -370,7 +446,19 @@ public class PlanService {
         if (!resolution.unavailable().isEmpty()) {
             throw new ItemsUnavailableException(resolution.unavailable(), resolution.canCraftFallback());
         }
-        PlanModels.RecipeGraph filteredGraph = filterGraph(graph, resolution.allowedRecipeIds());
+        PlanModels.RecipeGraph filteredGraph = filterGraph(effectiveGraph, resolution.allowedRecipeIds());
+        // B10: keep only the active graph (allowed recipe results + their ingredients + targets).
+        Set<Integer> activeItems = CraftStrategyResolver.activeItems(filteredGraph, demand);
+        PlanModels.RecipeGraph activeGraph = pruneGraph(filteredGraph, activeItems);
+        List<PlanModels.Lot> activeLots = lots.stream()
+                .filter(lot -> activeItems.contains(lot.itemId()))
+                .toList();
+        List<PlanDtos.VendorOfferView> activeVendorOffers = vendorOffersView.stream()
+                .filter(offer -> activeItems.contains(offer.itemId()))
+                .toList();
+        Map<Integer, Long> activeVendorPrices = vendorPrices.entrySet().stream()
+                .filter(entry -> activeItems.contains(entry.getKey()))
+                .collect(toMap(Map.Entry::getKey, Map.Entry::getValue));
 
         return new PreparedPlan(
                 Map.copyOf(demand),
@@ -379,13 +467,13 @@ public class PlanService {
                 home,
                 materiaWorlds,
                 resolution.craftOnly(),
-                filteredGraph,
+                activeGraph,
                 itemNames,
                 canBeHq,
                 snapshot,
-                lots,
-                Map.copyOf(vendorPrices),
-                List.copyOf(vendorOffersView),
+                activeLots,
+                Map.copyOf(activeVendorPrices),
+                List.copyOf(activeVendorOffers),
                 Map.copyOf(ingredientQuality),
                 Map.copyOf(qualityOverrides),
                 strategy);
@@ -439,7 +527,14 @@ public class PlanService {
         for (Map.Entry<Integer, Integer> vendor : option.vendorQuantities().entrySet()) {
             PlanDtos.VendorOfferView chosen = vendorOffers.stream()
                     .filter(offer -> offer.itemId() == vendor.getKey())
-                    .min(Comparator.comparingLong(PlanDtos.VendorOfferView::price))
+                    .min(Comparator.comparingLong(PlanDtos.VendorOfferView::price)
+                            .thenComparingInt(offer -> locationRank(offer.vendor()))
+                            .thenComparingInt(offer -> offer.vendor() == null
+                                    ? 0
+                                    : offer.vendor().zoneId())
+                            .thenComparingInt(offer -> offer.vendor() == null
+                                    ? 0
+                                    : offer.vendor().npcId()))
                     .orElse(null);
             long unitPrice = chosen == null
                     ? vendorPrices.getOrDefault(vendor.getKey(), 0L)
@@ -500,6 +595,7 @@ public class PlanService {
         return new PlanDtos.PlanOption(
                 option.moves(),
                 option.totalCost(),
+                option.provenOptimal(),
                 List.copyOf(purchases),
                 crafts,
                 leftovers,
@@ -508,6 +604,19 @@ public class PlanService {
 
     private static String name(Map<Integer, String> names, int itemId) {
         return names.getOrDefault(itemId, "Item " + itemId);
+    }
+
+    /**
+     * B11 tie-break: at the same price a vendor with a known location is preferred, so the
+     * UI can show a zone and map coordinates instead of a bare NPC name.
+     */
+    private static boolean hasLocation(PlanDtos.VendorInfo vendor) {
+        return vendor != null
+                && (vendor.zoneId() > 0 || (vendor.x() != null && vendor.y() != null));
+    }
+
+    private static int locationRank(PlanDtos.VendorInfo vendor) {
+        return hasLocation(vendor) ? 0 : 1;
     }
 
     private static List<String> warnings(PreparedPlan prepared) {
@@ -530,6 +639,10 @@ public class PlanService {
         }
         if (request.targets().size() > plannerProperties.maxTargets()) {
             throw new BadRequestException("At most " + plannerProperties.maxTargets() + " targets are allowed");
+        }
+        if (request.maxMoves() != null
+                && (request.maxMoves() < 0 || request.maxMoves() > plannerProperties.maxMovesLimit())) {
+            throw new BadRequestException("maxMoves must be between 0 and " + plannerProperties.maxMovesLimit());
         }
         for (PlanDtos.Target target : request.targets()) {
             if (target == null || target.itemId() <= 0) {
@@ -577,6 +690,50 @@ public class PlanService {
                 graph.itemIds(),
                 Map.copyOf(byResult),
                 recipes,
+                graph.demand());
+    }
+
+    private static PlanModels.RecipeGraph pruneGraph(PlanModels.RecipeGraph graph, Set<Integer> activeItems) {
+        Map<Integer, List<PlanModels.RecipeDef>> byResult = graph.recipes().stream()
+                .collect(java.util.stream.Collectors.groupingBy(PlanModels.RecipeDef::resultItemId));
+        return new PlanModels.RecipeGraph(
+                Set.copyOf(activeItems),
+                Map.copyOf(byResult),
+                graph.recipes(),
+                graph.demand());
+    }
+
+    /**
+     * B2: effective HQ flag is {@code recipe.can_hq && item.can_be_hq}. The solver must never
+     * produce HQ for an item or recipe that cannot be HQ.
+     */
+    private static PlanModels.RecipeGraph withEffectiveHq(PlanModels.RecipeGraph graph,
+                                                          Map<Integer, Boolean> canBeHq) {
+        boolean changed = false;
+        List<PlanModels.RecipeDef> recipes = new ArrayList<>();
+        for (PlanModels.RecipeDef recipe : graph.recipes()) {
+            boolean canHq = recipe.canHq() && canBeHq.getOrDefault(recipe.resultItemId(), false);
+            if (canHq != recipe.canHq()) {
+                changed = true;
+                recipes.add(new PlanModels.RecipeDef(
+                        recipe.id(),
+                        recipe.resultItemId(),
+                        recipe.yield(),
+                        canHq,
+                        recipe.ingredients()));
+            } else {
+                recipes.add(recipe);
+            }
+        }
+        if (!changed) {
+            return graph;
+        }
+        Map<Integer, List<PlanModels.RecipeDef>> byResult = recipes.stream()
+                .collect(java.util.stream.Collectors.groupingBy(PlanModels.RecipeDef::resultItemId));
+        return new PlanModels.RecipeGraph(
+                graph.itemIds(),
+                Map.copyOf(byResult),
+                List.copyOf(recipes),
                 graph.demand());
     }
 

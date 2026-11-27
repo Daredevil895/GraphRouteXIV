@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { PlanOption } from '../../api/types'
 import { formatGil, formatNumber } from '../../lib/format'
+import { filterDominatedIndexed } from '../../lib/pareto'
 import styles from './ResultsPanel.module.css'
 
 interface ParetoListProps {
@@ -12,6 +13,9 @@ interface ParetoListProps {
 
 export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
   const { t, i18n } = useTranslation()
+  // Defensive filter: the solver already drops dominated points, but a cached
+  // or server-provided list might still contain them.
+  const rows = filterDominatedIndexed(plans)
 
   return (
     <section className="card" aria-labelledby="pareto-title">
@@ -19,7 +23,7 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
         <h2 id="pareto-title" className="cardTitle">
           Pareto
         </h2>
-        <span className="badge">{plans.length}</span>
+        <span className="badge">{rows.length}</span>
       </div>
 
       <div className={styles.paretoBody}>
@@ -40,7 +44,7 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
             </tr>
           </thead>
           <tbody>
-            {plans.map((plan, index) => (
+            {rows.map(({ plan, index }) => (
               <tr
                 key={`${plan.moves}-${plan.totalCost}-${index}`}
                 className={index === selected ? styles.selectedRow : undefined}

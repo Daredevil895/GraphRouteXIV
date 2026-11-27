@@ -5,12 +5,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
+import com.daredevil.ffxivmarket.catalog.entity.ItemEntity;
+import com.daredevil.ffxivmarket.catalog.repo.ItemRepository;
 import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -26,13 +30,16 @@ public class MarketService {
     private static final int MAX_IDS_PER_REQUEST = 90;
 
     private final MarketDataProvider provider;
+    private final ItemRepository items;
     private final Cache<Query, MarketModels.MarketSnapshot> cache;
     private final Timer fetchTimer;
 
     public MarketService(MarketDataProvider provider,
                          MarketProperties properties,
+                         ItemRepository items,
                          MeterRegistry meterRegistry) {
         this.provider = provider;
+        this.items = items;
         this.cache = Caffeine.newBuilder()
                 .maximumSize(500)
                 .expireAfterWrite(Duration.ofSeconds(properties.cacheTtlSeconds()))
@@ -54,6 +61,7 @@ public class MarketService {
                 .distinct()
                 .sorted()
                 .toList();
+        ids = tradeableOnly(ids);
         if (ids.isEmpty()) {
             return new MarketModels.MarketSnapshot(Instant.now(), Map.of());
         }
@@ -62,6 +70,27 @@ public class MarketService {
             cache.invalidate(key);
         }
         return cache.get(key, query -> fetchTimer.record(() -> load(query)));
+    }
+
+    /**
+     * B3: non-marketable and untradable ids are never sent to Universalis. Unknown ids are
+     * passed through unchanged so other callers (for example {@code /prices}) keep their
+     * current behaviour.
+     */
+    private List<Integer> tradeableOnly(List<Integer> ids) {
+        if (ids.isEmpty()) {
+            return ids;
+        }
+        Set<Integer> blocked = new HashSet<>();
+        for (ItemEntity item : items.findAllById(ids)) {
+            if (!item.isMarketable() || item.isUntradable()) {
+                blocked.add(item.getId());
+            }
+        }
+        if (blocked.isEmpty()) {
+            return ids;
+        }
+        return ids.stream().filter(id -> !blocked.contains(id)).toList();
     }
 
     private MarketModels.MarketSnapshot load(Query query) {

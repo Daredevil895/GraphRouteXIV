@@ -165,7 +165,9 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
 
   const recipeRefs: MipRecipeRef[] = []
   for (const recipe of model.recipes) {
-    for (const hq of [false, true]) {
+    // Contract v2 sends the effective flag; older servers omit it (assume HQ possible).
+    const canHq = recipe.canHq !== false
+    for (const hq of canHq ? [false, true] : [false]) {
       recipeRefs.push({ column: nextColumn, recipe, hq })
       nextColumn += 1
     }

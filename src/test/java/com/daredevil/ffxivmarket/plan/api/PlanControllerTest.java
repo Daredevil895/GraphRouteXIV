@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class PlanControllerTest {
         PlanDtos.PlanOption option = new PlanDtos.PlanOption(
                 2,
                 1434,
+                true,
                 List.of(),
                 List.of(new PlanDtos.CraftStep(
                         5371,
@@ -55,6 +57,8 @@ class PlanControllerTest {
         when(planService.plan(any())).thenReturn(new PlanDtos.PlanResponse(
                 Instant.parse("2026-11-27T00:00:00Z"),
                 "AUTO",
+                39,
+                4,
                 List.of(option),
                 List.of()));
 
@@ -64,11 +68,41 @@ class PlanControllerTest {
                                 {"homeWorldId":39,"targets":[{"itemId":5371,"quantity":3}],"maxMoves":4}
                                 """))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.homeWorldId").value(39))
+                .andExpect(jsonPath("$.maxMoves").value(4))
+                .andExpect(jsonPath("$.plans[0].provenOptimal").value(true))
                 .andExpect(jsonPath("$.plans[0].crafts[0].recipeId").value(1056))
                 .andExpect(jsonPath("$.plans[0].crafts[0].hq").value(false))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemId").value(5388))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemName").value("Walnut Log"))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].amount").value(9));
+    }
+
+    @Test
+    void modelExposesCanHqAndEchoedParameters() throws Exception {
+        when(planService.planModel(any())).thenReturn(new PlanDtos.PlanModelResponse(
+                Instant.parse("2026-11-27T00:00:00Z"),
+                "AUTO",
+                39,
+                4,
+                List.of(new PlanDtos.WorldRef(39, "Omega", "chaos", "Chaos", "Europe")),
+                List.of(),
+                List.of(),
+                Map.of(),
+                List.of(new PlanDtos.RecipeModel(1496, 2588, 1, false, List.of())),
+                List.of(),
+                List.of(),
+                List.of()));
+
+        mockMvc.perform(post("/api/v1/plans/model")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"homeWorldId":39,"targets":[{"itemId":2588,"quantity":1}],"maxMoves":4}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.homeWorldId").value(39))
+                .andExpect(jsonPath("$.maxMoves").value(4))
+                .andExpect(jsonPath("$.recipes[0].canHq").value(false));
     }
 
     @Test

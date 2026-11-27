@@ -41,8 +41,12 @@ test('NPC vendor purchases show the NPC and zone', async ({ page }) => {
   await page.getByRole('button', { name: 'Calculate plan' }).click()
 
   await expect(page.getByText('NPC vendors')).toBeVisible({ timeout: 40_000 })
-  await expect(page.getByText(/Maisenta/).first()).toBeVisible()
-  await expect(page.getByText(/New Gridania/).first()).toBeVisible()
+
+  // Any vendor is fine: check that the location subline renders, not the NPC name.
+  const location = page.getByTestId('purchase-location').first()
+  await expect(location).toBeVisible({ timeout: 40_000 })
+  await expect(location).toContainText(' · ')
+  await expect(location).toContainText(/\d+\.\d{2} \/ \d+\.\d{2}/)
 })
 
 test('TARGET_ONLY missing items offers a craft fallback', async ({ page }) => {

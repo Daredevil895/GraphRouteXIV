@@ -5,6 +5,8 @@ import type {
   PlanOption,
   Purchase,
 } from '../api/types'
+import { filterDominated } from '../lib/pareto'
+import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from './budget'
 import { buildMip, skuKey, type BuiltMip } from './model'
 
 export interface SolveProgress {
@@ -77,6 +79,7 @@ function buildPlan(
   mip: BuiltMip,
   values: Float64Array,
   totalCost: number,
+  provenOptimal: boolean,
 ): PlanOption {
   const purchases: Purchase[] = []
   const bought = new Map<number, number>()
@@ -214,6 +217,7 @@ function buildPlan(
     crafts,
     leftovers,
     worlds,
+    provenOptimal,
   }
 }
 
@@ -222,8 +226,8 @@ export async function solvePareto(
   options: SolveOptions = {},
 ): Promise<SolveOutcome> {
   const maxMoves = Math.max(0, Math.min(20, options.maxMoves ?? model.maxMoves ?? 8))
-  const timeLimitSec = options.timeLimitSec ?? 0.4
-  const budgetMs = options.budgetMs ?? 8_000
+  const timeLimitSec = options.timeLimitSec ?? DEFAULT_TIME_LIMIT_SEC
+  const budgetMs = options.budgetMs ?? defaultBudgetMs(maxMoves)
   const total = maxMoves + 1
   const startedAt = performance.now()
   let cancelled = false
@@ -262,6 +266,12 @@ export async function solvePareto(
       options.onProgress?.({ phase: 'solving', k: k + 1, total })
 
       if (statusHasSolution(result.status)) {
+        // `timelimit` (and any other non-optimal status) means the point is a
+        // valid feasible plan but not proven optimal. Keep it if it improves
+        // the price, but expose `truncated` so the UI shows "partial solve".
+        if (result.status !== 'optimal') {
+          truncated = true
+        }
         const values = highs.getSolutionValues()
         if (values.length === mip.raw.numCol) {
           const totalCost =
@@ -270,7 +280,7 @@ export async function solvePareto(
               : Math.round(objectiveFromValues(mip, values))
 
           if (totalCost < bestCost) {
-            plans.push(buildPlan(mip, values, totalCost))
+            plans.push(buildPlan(mip, values, totalCost, result.status === 'optimal'))
             bestCost = totalCost
           }
         }
@@ -279,7 +289,7 @@ export async function solvePareto(
 
     if (cancelled) {
       return {
-        plans,
+        plans: filterDominated(plans),
         truncated,
         cancelled: true,
         elapsedMs: Math.round(performance.now() - startedAt),
@@ -296,7 +306,7 @@ export async function solvePareto(
     }
 
     return {
-      plans,
+      plans: filterDominated(plans),
       truncated,
       cancelled: false,
       elapsedMs: Math.round(performance.now() - startedAt),

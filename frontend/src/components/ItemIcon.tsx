@@ -1,5 +1,5 @@
 interface ItemIconProps {
-  src: string
+  src: string | null
   size?: number
 }
 
@@ -7,7 +7,7 @@ export function ItemIcon({ src, size = 28 }: ItemIconProps) {
   return (
     <img
       className="itemIcon"
-      src={src}
+      src={src ?? undefined}
       alt=""
       width={size}
       height={size}

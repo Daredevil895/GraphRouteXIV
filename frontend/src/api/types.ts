@@ -27,18 +27,45 @@ export interface MetaResponse {
 export interface ItemSummary {
   id: number
   name: string
-  iconId: number
-  iconUrl: string
+  /** Nullable in the API DTO (`Integer`); icon URLs are also null when it is missing. */
+  iconId: number | null
+  iconUrl: string | null
   marketable: boolean
   canBeHq: boolean
+}
+
+/** One recipe as returned by `GET /api/v1/items/{id}` (spec §3.3). */
+export interface ItemRecipeIngredient {
+  itemId: number
+  name: string
+  amount: number
+}
+
+export interface ItemRecipe {
+  id: number
+  craftType: string | null
+  jobLevel: number | null
+  stars: number
+  yield: number
+  canHq: boolean
+  expert: boolean
+  specializationRequired: boolean
+  requiredBookId: number | null
+  requiredBook: string | null
+  requiredStatus: number | null
+  requiredItem: number | null
+  ingredients: ItemRecipeIngredient[]
 }
 
 export interface ItemDetails {
   id: number
   name: string
-  iconUrl: string
+  iconId: number | null
+  iconUrl: string | null
   marketable: boolean
   canBeHq: boolean
+  untradable: boolean
+  recipes: ItemRecipe[]
 }
 
 export type LockMode = 'BUY' | 'CRAFT'
@@ -56,6 +83,10 @@ export interface PlanRequest {
   targets: TargetRequest[]
   maxMoves: number
   includeVendors: boolean
+  /**
+   * JSON object keys are always strings — the contract fixes `Record<string, LockMode>`
+   * (the server parses them into `Map<Integer,String>`).
+   */
   locks?: Record<string, LockMode>
   refresh?: boolean
   craftStrategy?: CraftStrategy
@@ -74,10 +105,17 @@ export interface VendorInfo {
   y: number | null
 }
 
+/** Reasons fixed by contract v2; older servers may still send an unknown string. */
+export type UnavailableReason =
+  | 'NO_MARKET_OR_VENDOR'
+  | 'NO_HQ_LISTINGS'
+  | 'NOT_TRADEABLE'
+  | (string & {})
+
 export interface UnavailableItem {
   itemId: number
   name: string
-  reason: string
+  reason: UnavailableReason
   hq: boolean
 }
 
@@ -124,11 +162,16 @@ export interface PlanOption {
   crafts: CraftStep[]
   leftovers: Leftover[]
   worlds: string[]
+  /** Present in contract v2; false/absent means the solver hit its time limit. */
+  provenOptimal?: boolean
 }
 
 export interface PlanResponse {
   pricesAsOf: string
   craftStrategy?: CraftStrategy
+  /** Echoed by contract v2 (older servers omit it). */
+  homeWorldId?: number
+  maxMoves?: number
   plans: PlanOption[]
   warnings: string[]
 }
@@ -165,6 +208,11 @@ export interface PlanModelRecipe {
   id: number
   resultItemId: number
   yield: number
+  /**
+   * Effective HQ capability (`recipe.can_hq && item.can_be_hq`) from contract v2.
+   * Older servers omit it; a missing value is treated as `true`.
+   */
+  canHq?: boolean
   ingredients: PlanModelIngredient[]
 }
 

@@ -23,6 +23,7 @@ function model(overrides: Partial<PlanModelResponse> = {}): PlanModelResponse {
         id: 1056,
         resultItemId: 5371,
         yield: 1,
+        canHq: true,
         ingredients: [{ itemId: 4, amount: 2 }],
       },
     ],
@@ -128,5 +129,45 @@ describe('buildMip SKU model', () => {
 
     expect(nqRow.get(vendor.column)).toBe(1)
     expect(hqRow.get(vendor.column)).toBeUndefined()
+  })
+
+  it('creates no HQ recipe variables when canHq is false', () => {
+    const mip = buildMip(
+      model({
+        recipes: [
+          {
+            id: 1056,
+            resultItemId: 5371,
+            yield: 1,
+            canHq: false,
+            ingredients: [{ itemId: 4, amount: 2 }],
+          },
+        ],
+      }),
+      4,
+    )
+
+    expect(mip.recipes).toHaveLength(1)
+    expect(mip.recipes[0].hq).toBe(false)
+    expect(mip.recipes.some((ref) => ref.hq)).toBe(false)
+  })
+
+  it('treats a missing canHq flag as HQ-capable (old servers)', () => {
+    const mip = buildMip(
+      model({
+        recipes: [
+          {
+            id: 1056,
+            resultItemId: 5371,
+            yield: 1,
+            ingredients: [{ itemId: 4, amount: 2 }],
+          },
+        ],
+      }),
+      4,
+    )
+
+    expect(mip.recipes).toHaveLength(2)
+    expect(mip.recipes.filter((ref) => ref.hq)).toHaveLength(1)
   })
 })

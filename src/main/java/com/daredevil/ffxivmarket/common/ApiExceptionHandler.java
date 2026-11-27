@@ -3,6 +3,9 @@ package com.daredevil.ffxivmarket.common;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -26,6 +29,39 @@ public class ApiExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
         problem.setTitle("Bad request");
         problem.setProperty("code", "bad_request");
+        return problem;
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail unreadableBody(HttpMessageNotReadableException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                malformedBodyDetail(exception));
+        problem.setTitle("Bad request");
+        problem.setProperty("code", "bad_request");
+        return problem;
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ProblemDetail unsupportedMediaType(HttpMediaTypeNotSupportedException exception) {
+        String contentType = exception.getContentType() == null
+                ? "unknown"
+                : exception.getContentType().toString();
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Content-Type '" + contentType + "' is not supported; expected application/json");
+        problem.setTitle("Unsupported media type");
+        problem.setProperty("code", "unsupported_media_type");
+        return problem;
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ProblemDetail methodNotAllowed(HttpRequestMethodNotSupportedException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.METHOD_NOT_ALLOWED,
+                "Request method '" + exception.getMethod() + "' is not supported");
+        problem.setTitle("Method not allowed");
+        problem.setProperty("code", "method_not_allowed");
         return problem;
     }
 
@@ -81,5 +117,26 @@ public class ApiExceptionHandler {
         problem.setTitle("Bad request");
         problem.setProperty("code", "bad_request");
         return problem;
+    }
+
+    private static String malformedBodyDetail(HttpMessageNotReadableException exception) {
+        Throwable cause = exception.getMostSpecificCause();
+        String message = cause == null ? null : cause.getMessage();
+        if (message == null || message.isBlank()) {
+            message = exception.getMessage();
+        }
+        if (message == null || message.isBlank()) {
+            return "Malformed JSON request body";
+        }
+        if (message.contains("Required request body is missing")) {
+            return "Request body is required";
+        }
+        if (message.startsWith("Cannot deserialize Map key")) {
+            return "Request body contains an invalid key";
+        }
+        if (message.startsWith("Cannot deserialize value") || message.contains("not a valid")) {
+            return "Request body contains a value of the wrong type";
+        }
+        return "Malformed JSON request body";
     }
 }

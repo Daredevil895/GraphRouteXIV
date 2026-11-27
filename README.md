@@ -58,9 +58,10 @@ indivisible, so the planner may deliberately overbuy a cheap stack.
 
 ## Status
 
-M5.4 — all six backend items are in: limits, flat craft tree, strategies + fallback,
-vendor zones with coordinates, HQ/NQ with material overrides, CORS. Ready for the
-frontend rewrite.
+M5.4 + интеграция с фронтендом (2026-11-28). Контракт — `docs/frontend-spec.md`
+v0.2, журнал и отчёты — `docs/integration/`. Бэкенд: 67 тестов зелёные;
+фронтенд: 26 unit, 10 compare, 4 e2e. Известные ограничения (time-limit
+солверов, деплой одним origin) — `docs/integration/CONTRACT.md`, раздел P3.
 
 ## Tuning for a 2-vCPU VPS
 

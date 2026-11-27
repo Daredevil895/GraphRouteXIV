@@ -87,6 +87,7 @@ public final class PlanDtos {
     public record PlanOption(
             int moves,
             long totalCost,
+            boolean provenOptimal,
             List<Purchase> purchases,
             List<CraftStep> crafts,
             List<Leftover> leftovers,
@@ -97,6 +98,8 @@ public final class PlanDtos {
     public record PlanResponse(
             Instant pricesAsOf,
             String craftStrategy,
+            int homeWorldId,
+            int maxMoves,
             List<PlanOption> plans,
             List<String> warnings
     ) {
@@ -136,6 +139,7 @@ public final class PlanDtos {
             int id,
             int resultItemId,
             int yield,
+            boolean canHq,
             List<IngredientModel> ingredients
     ) {
     }

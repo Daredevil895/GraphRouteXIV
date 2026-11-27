@@ -1,4 +1,5 @@
 import type { PlanModelResponse, PlanOption } from '../api/types'
+import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from './budget'
 import type { SolverRequest, SolverResponse } from './protocol'
 import type { SolveProgress } from './solve'
 
@@ -46,14 +47,32 @@ interface PendingSolve {
 let worker: Worker | null = null
 let pending: PendingSolve | null = null
 
+function workerFailure(error: unknown): SolverFailureError {
+  if (error instanceof SolverFailureError) {
+    return error
+  }
+  const message =
+    error instanceof Error && error.message
+      ? error.message
+      : 'Could not start the solver worker (module workers may be unsupported)'
+  return new SolverFailureError('solver', message)
+}
+
 function ensureWorker(): Worker {
   if (worker) {
     return worker
   }
 
-  const instance = new Worker(new URL('./solver.worker.ts', import.meta.url), {
-    type: 'module',
-  })
+  let instance: Worker
+  try {
+    instance = new Worker(new URL('./solver.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+  } catch (error) {
+    // Converting here makes the store map this to `kind: 'solver'` so the
+    // "Calculate on server" fallback stays available.
+    throw workerFailure(error)
+  }
 
   instance.onmessage = (event: MessageEvent<SolverResponse>) => {
     const message = event.data
@@ -106,7 +125,13 @@ export function solveInWorker(
     return Promise.reject(new SolverFailureError('solver', 'A solve is already running'))
   }
 
-  const instance = ensureWorker()
+  let instance: Worker
+  try {
+    instance = ensureWorker()
+  } catch (error) {
+    // Keep the promise contract even when the Worker constructor throws.
+    return Promise.reject(workerFailure(error))
+  }
 
   return new Promise<WorkerSolveResult>((resolve, reject) => {
     pending = { resolve, reject, onProgress: options.onProgress }
@@ -115,8 +140,8 @@ export function solveInWorker(
       type: 'solve',
       model,
       maxMoves: options.maxMoves,
-      timeLimitSec: options.timeLimitSec ?? 0.4,
-      budgetMs: options.budgetMs ?? 8_000,
+      timeLimitSec: options.timeLimitSec ?? DEFAULT_TIME_LIMIT_SEC,
+      budgetMs: options.budgetMs ?? defaultBudgetMs(options.maxMoves),
     }
 
     instance.postMessage(request)

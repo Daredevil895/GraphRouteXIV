@@ -48,7 +48,11 @@ function ItemCell({ itemId, name, icons, hq, subline }: ItemCellProps) {
           {name}
           <QualityBadge hq={hq} />
         </span>
-        {subline ? <span className={styles.itemSub}>{subline}</span> : null}
+        {subline ? (
+          <span className={styles.itemSub} data-testid="purchase-location">
+            {subline}
+          </span>
+        ) : null}
       </span>
     </span>
   )

@@ -29,6 +29,7 @@ class CpSatPlannerTest {
         assertThat(best.totalCost()).isEqualTo(470);
         assertThat(best.moves()).isEqualTo(2);
         assertThat(best.lots()).hasSize(2);
+        assertThat(best.provenOptimal()).isTrue();
     }
 
     @Test
@@ -57,6 +58,52 @@ class CpSatPlannerTest {
         assertThat(best.totalCost()).isEqualTo(100);
         assertThat(best.lots()).singleElement()
                 .satisfies(selected -> assertThat(selected.lot().sku()).isEqualTo(Sku.of(1, true)));
+    }
+
+    @Test
+    void neverCraftsHqWhenRecipeCannotProduceHq() {
+        PlanModels.RecipeDef recipe = new PlanModels.RecipeDef(
+                7, 1, 1, false, List.of(new PlanModels.IngredientDef(2, 1)));
+        PlanModels.RecipeGraph graph = new PlanModels.RecipeGraph(
+                Set.of(1, 2),
+                Map.of(1, List.of(recipe)),
+                List.of(recipe),
+                Map.of(1, 1));
+        PlanModels.PlannerInput input = new PlanModels.PlannerInput(
+                graph,
+                List.of(new PlanModels.Lot(Sku.nq(2), 10, 5, 1)),
+                Map.of(),
+                Set.of(1),
+                Set.of(),
+                10,
+                2,
+                Map.of(Sku.nq(1), 1),
+                Map.of());
+
+        PlanModels.PlannerOption best = planner.solve(input).getLast();
+
+        assertThat(best.recipeRuns()).isNotEmpty()
+                .allSatisfy(run -> assertThat(run.hq()).isFalse());
+        assertThat(best.totalCost()).isEqualTo(5);
+    }
+
+    @Test
+    void movesFollowTheActuallyVisitedWorlds() {
+        PlanModels.PlannerInput input = new PlanModels.PlannerInput(
+                new PlanModels.RecipeGraph(Set.of(1), Map.of(), List.of(), Map.of(1, 1)),
+                List.of(new PlanModels.Lot(Sku.nq(1), 87, 10, 5)),
+                Map.of(),
+                Set.of(),
+                Set.of(87),
+                10,
+                20,
+                Map.of(Sku.nq(1), 1),
+                Map.of());
+
+        PlanModels.PlannerOption best = planner.solve(input).getLast();
+
+        assertThat(best.moves()).isEqualTo(RouteCost.of(0, 1));
+        assertThat(best.worlds()).containsExactly(10, 87);
     }
 
     private static PlanModels.PlannerInput input(Map<Sku, Integer> demand,

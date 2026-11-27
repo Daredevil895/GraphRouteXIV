@@ -62,6 +62,7 @@ public class RecipeGraphService {
                         recipe.getId(),
                         recipe.getResultItemId(),
                         recipe.getYieldAmount(),
+                        recipe.isCanHq(),
                         recipeIngredients);
                 byResult.computeIfAbsent(itemId, key -> new ArrayList<>()).add(definition);
                 allRecipes.add(definition);

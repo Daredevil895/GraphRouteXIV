@@ -93,6 +93,9 @@ export function ResultsPanel() {
   const resultQualityOverrides = usePlannerStore((store) => store.resultQualityOverrides)
   const resultStrategy = usePlannerStore((store) => store.resultStrategy)
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
+  const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
+  const setTargetQuality = usePlannerStore((store) => store.setTargetQuality)
+  const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
   const itemsUnavailable = usePlannerStore((store) => store.itemsUnavailable)
   const dismissItemsUnavailable = usePlannerStore((store) => store.dismissItemsUnavailable)
 
@@ -114,6 +117,22 @@ export function ResultsPanel() {
     if (canCraftFallback) {
       void calculate({ allowCraftFallback: true })
     }
+  }
+
+  const noHqItems = itemsUnavailable?.items.filter((item) => item.reason === 'NO_HQ_LISTINGS') ?? []
+  const useNq = () => {
+    if (noHqItems.length === 0) {
+      return
+    }
+    for (const item of noHqItems) {
+      if (targets.some((target) => target.itemId === item.itemId)) {
+        setTargetQuality(item.itemId, 'NQ')
+      }
+      if (qualityOverrides[item.itemId] === 'HQ') {
+        setQualityOverride(item.itemId, false)
+      }
+    }
+    void calculate()
   }
 
   if (status === 'idle' || (status === 'success' && plans.length === 0)) {
@@ -161,6 +180,7 @@ export function ResultsPanel() {
           state={{ ...itemsUnavailable, canCraftFallback }}
           onCraft={craftFallback}
           onClose={dismissItemsUnavailable}
+          onUseNq={noHqItems.length > 0 ? useNq : undefined}
         />
       )
     }
@@ -271,6 +291,7 @@ export function ResultsPanel() {
           state={{ ...itemsUnavailable, canCraftFallback }}
           onCraft={craftFallback}
           onClose={dismissItemsUnavailable}
+          onUseNq={noHqItems.length > 0 ? useNq : undefined}
         />
       ) : null}
     </section>

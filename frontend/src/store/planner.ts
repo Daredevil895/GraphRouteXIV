@@ -20,6 +20,7 @@ import {
   SolverCancelledError,
   SolverFailureError,
 } from '../solver/client'
+import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from '../solver/budget'
 import type { SolveProgress } from '../solver/solve'
 
 export const FALLBACK_MAX_TARGETS = 40
@@ -299,6 +300,10 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
 
   addTarget: (item) => {
     const state = get()
+    // Non-marketable items can never be solved (contract returns 422 NOT_TRADEABLE).
+    if (!item.marketable) {
+      return
+    }
     const maxTargets = state.meta?.limits?.maxTargets ?? FALLBACK_MAX_TARGETS
     if (state.targets.length >= maxTargets) {
       return
@@ -312,7 +317,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         {
           itemId: item.id,
           name: item.name,
-          iconUrl: item.iconUrl,
+          iconUrl: item.iconUrl ?? '',
           quantity: 1,
           lock: 'AUTO',
           quality: 'NQ',
@@ -594,8 +599,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
 
       const outcome = await solveInWorker(model, {
         maxMoves: body.maxMoves,
-        timeLimitSec: 0.4,
-        budgetMs: 8_000,
+        timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+        budgetMs: defaultBudgetMs(body.maxMoves),
         onProgress: (progress) => set({ solverProgress: progress }),
       })
 

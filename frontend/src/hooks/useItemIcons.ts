@@ -13,7 +13,7 @@ function loadIcon(itemId: number): Promise<string> {
   }
 
   const request = fetchItem(itemId)
-    .then((item) => item.iconUrl)
+    .then((item) => item.iconUrl ?? '')
     .catch(() => '')
     .finally(() => {
       inflight.delete(itemId)
