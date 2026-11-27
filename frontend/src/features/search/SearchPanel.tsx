@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { searchItems } from '../../api/client'
+import type { ItemSummary } from '../../api/types'
+import { ItemIcon } from '../../components/ItemIcon'
+import { CheckIcon, PlusIcon, SearchIcon } from '../../components/Icons'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
+import { MAX_TARGETS, usePlannerStore } from '../../store/planner'
+import styles from './SearchPanel.module.css'
+
+interface SearchResult {
+  query: string
+  items: ItemSummary[]
+}
+
+export function SearchPanel() {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const trimmed = query.trim()
+  const debounced = useDebouncedValue(trimmed, 300)
+  const [result, setResult] = useState<SearchResult | null>(null)
+
+  const targets = usePlannerStore((store) => store.targets)
+  const addTarget = usePlannerStore((store) => store.addTarget)
+  const atLimit = targets.length >= MAX_TARGETS
+  const active = debounced.length >= 2
+
+  useEffect(() => {
+    if (!active) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    searchItems(debounced, controller.signal)
+      .then((items) => setResult({ query: debounced, items }))
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setResult({ query: debounced, items: [] })
+        }
+      })
+
+    return () => controller.abort()
+  }, [debounced, active])
+
+  const loading = active && result?.query !== debounced
+  const done = active && result?.query === debounced
+  const shown = done && result ? result.items : []
+
+  const addedIds = new Set(targets.map((target) => target.itemId))
+
+  return (
+    <section className="card" aria-labelledby="search-title">
+      <div className="cardHeader">
+        <h2 id="search-title" className="cardTitle">
+          {t('search.title')}
+        </h2>
+        <span className="badge">
+          {targets.length}/{MAX_TARGETS}
+        </span>
+      </div>
+
+      <div className="cardBody">
+        <div className={styles.searchWrap}>
+          <SearchIcon className={styles.searchIcon} size={15} />
+          <input
+            type="search"
+            className={`input ${styles.input}`}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('search.placeholder')}
+            aria-label={t('search.placeholder')}
+            autoComplete="off"
+          />
+        </div>
+
+        {trimmed.length < 2 ? <p className={`hint ${styles.status}`}>{t('search.hint')}</p> : null}
+
+        {loading ? (
+          <p className={styles.status}>
+            <span className="spinner" aria-hidden="true" />
+            {t('search.hint')}
+          </p>
+        ) : null}
+
+        {done && shown.length === 0 ? (
+          <p className={styles.status}>{t('search.noResults')}</p>
+        ) : null}
+
+        {shown.length > 0 ? (
+          <ul className={styles.results}>
+            {shown.map((item) => {
+              const added = addedIds.has(item.id)
+              return (
+                <li key={item.id} className={styles.result}>
+                  <ItemIcon src={item.iconUrl} size={28} />
+                  <span className={styles.meta}>
+                    <span className={styles.name}>{item.name}</span>
+                    <span className={styles.tags}>
+                      <span className={`badge ${item.marketable ? 'badgeAccent' : ''}`}>
+                        {item.marketable ? t('search.marketable') : t('search.notMarketable')}
+                      </span>
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btnIcon"
+                    onClick={() => addTarget(item)}
+                    disabled={added || atLimit}
+                    aria-label={
+                      added ? `${t('search.added')}: ${item.name}` : t('search.add', { name: item.name })
+                    }
+                    title={added ? t('search.added') : t('search.add', { name: item.name })}
+                  >
+                    {added ? <CheckIcon size={15} /> : <PlusIcon size={15} />}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
+
+        {atLimit ? <p className={`hint ${styles.limit}`}>{t('search.limit', { count: MAX_TARGETS })}</p> : null}
+      </div>
+    </section>
+  )
+}

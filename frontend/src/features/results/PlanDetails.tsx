@@ -1,0 +1,216 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import type { PlanOption, Purchase } from '../../api/types'
+import { CheckIcon, CopyIcon } from '../../components/Icons'
+import { copyText } from '../../lib/clipboard'
+import { buildPlanText } from '../../lib/copyPlan'
+import { formatGil, formatNumber } from '../../lib/format'
+import styles from './ResultsPanel.module.css'
+
+interface PlanDetailsProps {
+  plan: PlanOption
+  index: number
+  pricesAsOf: string
+  homeWorldName: string | null
+}
+
+interface PurchaseGroupProps {
+  title: string
+  purchases: Purchase[]
+  home: boolean
+}
+
+function PurchaseGroup({ title, purchases, home }: PurchaseGroupProps) {
+  const { t, i18n } = useTranslation()
+  const total = purchases.reduce((sum, purchase) => sum + purchase.lineTotal, 0)
+
+  return (
+    <div className={styles.group}>
+      <div className={styles.groupHead}>
+        <span className={styles.groupTitle}>{title}</span>
+        {home ? <span className="badge badgeAccent">{t('results.home')}</span> : null}
+        <span className={styles.groupTotal}>
+          {formatGil(total, i18n.language, t('common.gil'))}
+        </span>
+      </div>
+      <table className="table">
+        <caption className="srOnly">{title}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t('results.colItem')}</th>
+            <th scope="col" className="num">
+              {t('results.colQty')}
+            </th>
+            <th scope="col" className="num">
+              {t('results.colUnit')}
+            </th>
+            <th scope="col" className="num">
+              {t('results.colTotal')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {purchases.map((purchase, position) => (
+            <tr key={`${purchase.worldId}-${purchase.itemId}-${position}`}>
+              <td>{purchase.itemName}</td>
+              <td className="num">{formatNumber(purchase.quantity, i18n.language)}</td>
+              <td className="num">
+                {formatGil(purchase.unitPrice, i18n.language, t('common.gil'))}
+              </td>
+              <td className="num">
+                {formatGil(purchase.lineTotal, i18n.language, t('common.gil'))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function PlanDetails({ plan, index, pricesAsOf, homeWorldName }: PlanDetailsProps) {
+  const { t, i18n } = useTranslation()
+  const [copied, setCopied] = useState(false)
+
+  const vendors = plan.purchases.filter((purchase) => purchase.worldId === 0)
+  const byWorld = new Map<string, Purchase[]>()
+  for (const purchase of plan.purchases) {
+    if (purchase.worldId === 0) {
+      continue
+    }
+    const group = byWorld.get(purchase.world)
+    if (group) {
+      group.push(purchase)
+    } else {
+      byWorld.set(purchase.world, [purchase])
+    }
+  }
+
+  const orderedWorlds = [
+    ...plan.worlds.filter((world) => byWorld.has(world)),
+    ...[...byWorld.keys()].filter((world) => !plan.worlds.includes(world)),
+  ]
+
+  const onCopy = async () => {
+    const text = buildPlanText(plan, pricesAsOf, {
+      t,
+      locale: i18n.language,
+      gilLabel: t('common.gil'),
+    })
+    const ok = await copyText(text)
+    if (ok) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="plan-details-title">
+      <div className="cardHeader">
+        <h2 id="plan-details-title" className="cardTitle">
+          {t('results.planLabel', { index: index + 1 })}
+        </h2>
+        <button type="button" className="btn" onClick={() => void onCopy()}>
+          {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+          {copied ? t('results.copied') : t('results.copy')}
+        </button>
+      </div>
+
+      <div className="cardBody">
+        <div className={styles.summary}>
+          <div className={styles.summaryItem}>
+            <span className={styles.summaryLabel}>{t('results.summaryTotal')}</span>
+            <span className={`${styles.summaryValue} ${styles.summaryAccent}`}>
+              {formatGil(plan.totalCost, i18n.language, t('common.gil'))}
+            </span>
+          </div>
+          <div className={styles.summaryItem}>
+            <span className={styles.summaryLabel}>{t('results.summaryMoves')}</span>
+            <span className={`${styles.summaryValue} num`}>{formatNumber(plan.moves, i18n.language)}</span>
+          </div>
+          <div className={styles.summaryItem}>
+            <span className={styles.summaryLabel}>{t('results.summaryWorlds')}</span>
+            <span className={styles.chips}>
+              {plan.worlds.length === 0 ? (
+                <span className="muted">{t('common.dash')}</span>
+              ) : (
+                plan.worlds.map((world) => (
+                  <span
+                    key={world}
+                    className={`badge ${world === homeWorldName ? 'badgeAccent' : ''}`}
+                  >
+                    {world}
+                    {world === homeWorldName ? ` · ${t('results.home')}` : ''}
+                  </span>
+                ))
+              )}
+            </span>
+          </div>
+        </div>
+
+        <h3 className={styles.sectionTitle}>{t('results.purchases')}</h3>
+        {plan.purchases.length === 0 ? (
+          <p className="hint">{t('results.nothingToBuy')}</p>
+        ) : (
+          <>
+            {vendors.length > 0 ? (
+              <PurchaseGroup title={t('results.vendors')} purchases={vendors} home={false} />
+            ) : null}
+            {orderedWorlds.map((world) => (
+              <PurchaseGroup
+                key={world}
+                title={world}
+                purchases={byWorld.get(world) ?? []}
+                home={world === homeWorldName}
+              />
+            ))}
+          </>
+        )}
+
+        <h3 className={styles.sectionTitle}>{t('results.crafts')}</h3>
+        {plan.crafts.length === 0 ? (
+          <p className="hint">{t('results.noCrafts')}</p>
+        ) : (
+          <table className="table">
+            <caption className="srOnly">{t('results.crafts')}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t('results.colItem')}</th>
+                <th scope="col" className="num">
+                  {t('results.colRuns')}
+                </th>
+                <th scope="col" className="num">
+                  {t('results.colOutput')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.crafts.map((craft) => (
+                <tr key={craft.itemId}>
+                  <td>{craft.itemName}</td>
+                  <td className="num">{formatNumber(craft.runs, i18n.language)}</td>
+                  <td className="num">{formatNumber(craft.produced, i18n.language)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        <h3 className={styles.sectionTitle}>{t('results.leftovers')}</h3>
+        {plan.leftovers.length === 0 ? (
+          <p className="hint">{t('results.noLeftovers')}</p>
+        ) : (
+          <ul className={styles.leftovers}>
+            {plan.leftovers.map((leftover) => (
+              <li key={leftover.itemId} className={styles.leftover}>
+                <span>{leftover.itemName}</span>
+                <span className="num">× {formatNumber(leftover.quantity, i18n.language)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}
