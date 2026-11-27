@@ -1,6 +1,7 @@
 package com.daredevil.ffxivmarket.market.api;
 
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +24,7 @@ import com.daredevil.ffxivmarket.market.api.dto.PriceDtos;
 public class PriceController {
 
     private static final int MAX_ITEMS = 50;
+    private static final int MAX_ITEM_ID = 2_000_000;
 
     private final MarketService market;
     private final CatalogService catalog;
@@ -38,14 +40,22 @@ public class PriceController {
             @RequestParam(defaultValue = "false") boolean hq,
             @RequestParam(defaultValue = "false") boolean refresh) {
         List<Integer> ids = parseIds(items);
+        // SEC-07/13: only known catalog ids reach Universalis. This also guarantees that
+        // the response never contains a nameless 200 entry for an arbitrary integer.
+        Map<Integer, String> names = new HashMap<>();
+        for (Integer id : ids) {
+            var item = catalog.findItem(id)
+                    .orElseThrow(() -> new BadRequestException("Unknown item ID: " + id));
+            names.put(id, item.name());
+        }
         MarketModels.MarketSnapshot snapshot = market.snapshot(ids, refresh);
         return ids.stream()
-                .map(id -> toPrice(id, snapshot, hq))
+                .map(id -> toPrice(id, names.get(id), snapshot, hq))
                 .toList();
     }
 
-    private PriceDtos.ItemPrice toPrice(int itemId, MarketModels.MarketSnapshot snapshot, boolean hq) {
-        String name = catalog.findItem(itemId).map(item -> item.name()).orElse(null);
+    private PriceDtos.ItemPrice toPrice(int itemId, String name,
+                                        MarketModels.MarketSnapshot snapshot, boolean hq) {
         MarketModels.ItemListings item = snapshot.items().get(itemId);
         if (item == null) {
             return new PriceDtos.ItemPrice(itemId, name, hq, null, 0, null, List.of());
@@ -95,11 +105,17 @@ public class PriceController {
             if (value.isEmpty()) {
                 continue;
             }
+            int itemId;
             try {
-                ids.add(Integer.parseInt(value));
+                itemId = Integer.parseInt(value);
             } catch (NumberFormatException exception) {
                 throw new BadRequestException("Invalid item ID: " + value);
             }
+            if (itemId < 1 || itemId > MAX_ITEM_ID) {
+                throw new BadRequestException(
+                        "Invalid item ID: " + itemId + " (must be between 1 and " + MAX_ITEM_ID + ")");
+            }
+            ids.add(itemId);
         }
         if (ids.isEmpty()) {
             throw new BadRequestException("Parameter 'items' must contain at least one item ID");

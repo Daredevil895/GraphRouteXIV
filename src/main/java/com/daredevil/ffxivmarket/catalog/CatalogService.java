@@ -56,9 +56,20 @@ public class CatalogService {
     }
 
     public List<Rows.Item> searchItems(String query, int limit) {
-        return items.search(query, query + "%", limit).stream()
+        String escaped = escapeLike(query);
+        return items.search("%" + escaped + "%", escaped + "%", query, limit).stream()
                 .map(CatalogService::toItem)
                 .toList();
+    }
+
+    /**
+     * SEC-14: {@code %}, {@code _} and {@code \} from the user must be literal characters,
+     * not ILIKE wildcards. The repository adds {@code ESCAPE '\'} to every ILIKE.
+     */
+    static String escapeLike(String value) {
+        return value.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
     public Optional<Rows.Item> findItem(int id) {

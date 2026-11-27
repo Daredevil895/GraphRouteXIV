@@ -12,9 +12,12 @@ public interface ItemRepository extends JpaRepository<ItemEntity, Integer> {
 
     @Query(value = """
             select * from item
-            where name ilike '%' || :q || '%'
-            order by (name ilike :prefix) desc, similarity(name, :q) desc, length(name), name
+            where name ilike :pattern escape '\\'
+            order by (name ilike :prefix escape '\\') desc, similarity(name, :q) desc, length(name), name
             limit :limit
             """, nativeQuery = true)
-    List<ItemEntity> search(@Param("q") String query, @Param("prefix") String prefix, @Param("limit") int limit);
+    List<ItemEntity> search(@Param("pattern") String pattern,
+                            @Param("prefix") String prefix,
+                            @Param("q") String query,
+                            @Param("limit") int limit);
 }

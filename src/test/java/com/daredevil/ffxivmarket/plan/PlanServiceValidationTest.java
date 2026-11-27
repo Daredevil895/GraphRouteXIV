@@ -56,7 +56,7 @@ class PlanServiceValidationTest {
             vendorOffers,
             vendorNpcs,
             planner,
-            new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
+            new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
             new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
             new SimpleMeterRegistry());
 
@@ -170,7 +170,7 @@ class PlanServiceValidationTest {
                 mock(VendorOfferRepository.class),
                 mock(VendorNpcRepository.class),
                 new CpSatPlanner(),
-                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
+                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
                 new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
                 new SimpleMeterRegistry());
 
@@ -357,7 +357,7 @@ class PlanServiceValidationTest {
                 vendorOffers,
                 vendorNpcs,
                 planner,
-                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
+                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
                 new PlannerProperties(2, 15000, 40, 250, 20, 1, 200),
                 new SimpleMeterRegistry());
 
@@ -374,6 +374,91 @@ class PlanServiceValidationTest {
             // The model semaphore must not throttle the regular /plans endpoint.
             PlanDtos.PlanResponse plan = limited.plan(request(39, targets(5371), 4));
             assertThat(plan.plans()).isNotEmpty();
+
+            release.countDown();
+            assertThat(first.get(5, java.util.concurrent.TimeUnit.SECONDS).homeWorldId()).isEqualTo(39);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rejectsTooManyLockEntries() {
+        Map<Integer, String> locks = new java.util.HashMap<>();
+        for (int index = 1; index <= 251; index++) {
+            locks.put(index, "BUY");
+        }
+        PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
+                39, targets(5371), 4, true, locks, false, null, null, null);
+
+        assertThatThrownBy(() -> service.plan(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("locks")
+                .hasMessageContaining("250");
+    }
+
+    @Test
+    void rejectsTooManyQualityOverrideEntries() {
+        Map<Integer, String> overrides = new java.util.HashMap<>();
+        for (int index = 1; index <= 251; index++) {
+            overrides.put(index, "HQ");
+        }
+        PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
+                39, targets(5371), 4, true, null, false, null, null, overrides);
+
+        assertThatThrownBy(() -> service.plan(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("qualityOverrides")
+                .hasMessageContaining("250");
+    }
+
+    @Test
+    void solverPermitIsHeldBeforePreparationStarts() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger findWorldsCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch firstEntered =
+                new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(catalog.findWorlds()).thenAnswer(invocation -> {
+            if (findWorldsCalls.incrementAndGet() == 1) {
+                firstEntered.countDown();
+                release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            return List.of(
+                    new Rows.World(39, "Omega", "chaos", "Chaos", "Europe", "Europe"),
+                    new Rows.World(87, "Sophia", "materia", "Materia", "Oceania", "Oceania"));
+        });
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973Z"), Map.of()));
+        when(planner.solve(any())).thenReturn(List.of(option(0, 100, true)));
+
+        PlanService limited = new PlanService(
+                catalog,
+                graphService,
+                market,
+                itemRepository,
+                vendorOffers,
+                vendorNpcs,
+                planner,
+                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
+                new PlannerProperties(1, 100, 40, 250, 20, 4, 10000),
+                new SimpleMeterRegistry());
+
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var first = executor.submit(() -> limited.plan(request(39, targets(5371), 4)));
+            assertThat(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            // Preparation of the second request must not start while the only solver
+            // permit is held by the first one.
+            assertThatThrownBy(() -> limited.plan(request(39, targets(5371), 4)))
+                    .isInstanceOf(PlanBusyException.class);
+            assertThat(findWorldsCalls).hasValue(1);
 
             release.countDown();
             assertThat(first.get(5, java.util.concurrent.TimeUnit.SECONDS).homeWorldId()).isEqualTo(39);

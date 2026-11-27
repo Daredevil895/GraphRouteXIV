@@ -8,6 +8,9 @@ public record MarketProperties(
         long maxUnitPrice,
         long maxLotTotal,
         int maxLotsPerItem,
-        int maxLotsPerWorldItem
+        int maxLotsPerWorldItem,
+        long cacheMaxWeight,
+        int maxConcurrentFetches,
+        long fetchQueueTimeoutMillis
 ) {
 }

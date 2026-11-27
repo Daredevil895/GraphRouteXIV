@@ -9,33 +9,8 @@
       content="FFXIV crafting shopping planner: balance gil and travel between worlds."
     />
     <title>FFXIV Market Planner</title>
-    <script>
-      // Set the theme before first paint to avoid a flash.
-      (function () {
-        try {
-          var stored = localStorage.getItem('ffxiv-market.theme')
-          var theme =
-            stored === 'light' || stored === 'dark'
-              ? stored
-              : window.matchMedia('(prefers-color-scheme: light)').matches
-                ? 'light'
-                : 'dark'
-          document.documentElement.dataset.theme = theme
-          document.documentElement.style.colorScheme = theme
-          var fontScale = localStorage.getItem('ffxiv-market.fontScale')
-          if (
-            fontScale === '0.9' ||
-            fontScale === '1' ||
-            fontScale === '1.1' ||
-            fontScale === '1.25'
-          ) {
-            document.documentElement.style.setProperty('--font-scale', fontScale)
-          }
-        } catch (error) {
-          document.documentElement.dataset.theme = 'dark'
-        }
-      })()
-    </script>
+    <!-- External, blocking (no defer/async) so the theme is applied before first paint. CSP-safe: SEC-04. -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

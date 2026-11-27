@@ -17,8 +17,8 @@ whole market-board lots so that total gil and travel hops are balanced.
 Secrets live in `.env` (gitignored):
 
 ```
-DB_URL=jdbc:postgresql://localhost:5432/ffxiv_market
-DB_USER=ffxiv_app
+DB_URL=jdbc:postgresql://db.example.internal:5432/ffxiv_market
+DB_USER=***
 DB_PASSWORD=...
 ```
 

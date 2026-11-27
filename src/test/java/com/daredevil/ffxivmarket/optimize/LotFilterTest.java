@@ -13,7 +13,7 @@ import com.daredevil.ffxivmarket.plan.Sku;
 class LotFilterTest {
 
     private static final MarketProperties PROPERTIES =
-            new MarketProperties(300, 10_000_000, 100_000_000, 3, 2);
+            new MarketProperties(300, 10_000_000, 100_000_000, 3, 2, 50_000, 6, 10_000);
 
     @Test
     void dropsAbsurdUnitPricesAndTotals() {

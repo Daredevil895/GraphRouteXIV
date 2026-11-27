@@ -9,18 +9,29 @@ User=ffxiv
 Group=ffxiv
 WorkingDirectory=/opt/ffxiv-market
 EnvironmentFile=/opt/ffxiv-market/.env
+Environment=SPRING_PROFILES_ACTIVE=prod
+Environment=SERVER_ADDRESS=127.0.0.1
 # 1–2 vCPU / 2 ГБ RAM. На 4 ГБ можно поднять Xmx до 1536m.
 ExecStart=/usr/bin/java -Xms256m -Xmx1g -XX:ActiveProcessorCount=2 -jar /opt/ffxiv-market/ffxiv-market.jar
 Restart=on-failure
 RestartSec=5
 SuccessExitStatus=143
 
-# Минимальные ограничения.
+# Только loopback: наружу смотрит Caddy/nginx, а не 8080.
+# Firewall default-deny должен оставлять открытыми только 80/443.
+
+# Hardening: jar и код read-only, запись только в data.
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/ffxiv-market
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/opt/ffxiv-market/data
 
 [Install]
 WantedBy=multi-user.target

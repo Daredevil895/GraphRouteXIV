@@ -1,0 +1,17 @@
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
+management:
+  server:
+    address: 127.0.0.1
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

@@ -29,6 +29,7 @@ spring:
       enabled: true
 
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
   shutdown: graceful
   error:
@@ -53,10 +54,13 @@ app:
     datamining-base-url: https://raw.githubusercontent.com/xivapi/ffxiv-datamining/master/csv/en
   market:
     cache-ttl-seconds: 300
+    cache-max-weight: 50000
     max-unit-price: 50000000
     max-lot-total: 500000000
     max-lots-per-item: 60
     max-lots-per-world-item: 20
+    max-concurrent-fetches: 6
+    fetch-queue-timeout-millis: 10000
   planner:
     max-concurrent-solves: 2
     queue-timeout-millis: 15000
@@ -65,6 +69,14 @@ app:
     max-targets: 40
     max-recipe-items: 250
     max-moves-limit: 20
+  rate-limit:
+    enabled: true
+    requests-per-minute: 120
+    burst: 60
+    cleanup-minutes: 10
+    trust-forwarded: false
+  http:
+    max-body-bytes: 262144
   cors:
     allowed-origins: http://localhost:5173,http://127.0.0.1:5173
 

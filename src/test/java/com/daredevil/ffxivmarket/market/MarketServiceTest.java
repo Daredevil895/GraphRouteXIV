@@ -1,6 +1,7 @@
 package com.daredevil.ffxivmarket.market;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -9,12 +10,17 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
 import com.daredevil.ffxivmarket.catalog.entity.ItemEntity;
 import com.daredevil.ffxivmarket.catalog.repo.ItemRepository;
+import com.daredevil.ffxivmarket.common.PlanBusyException;
 import com.daredevil.ffxivmarket.config.MarketProperties;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -22,7 +28,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 class MarketServiceTest {
 
     private static final MarketProperties PROPERTIES =
-            new MarketProperties(300, 50_000_000, 500_000_000, 60, 20);
+            new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000);
 
     @Test
     void cachesSnapshotBySortedIds() {
@@ -101,6 +107,107 @@ class MarketServiceTest {
         assertThat(service.snapshot(List.of(198)).items()).isEmpty();
         assertThat(provider.europeCalls).isZero();
         assertThat(provider.oceaniaCalls).isZero();
+    }
+
+    @Test
+    void weigherCountsListingsNotKeys() {
+        MarketModels.MarketSnapshot snapshot = new MarketModels.MarketSnapshot(
+                Instant.now(),
+                Map.of(
+                        1, listings(1, 2),
+                        2, listings(2, 3)));
+        MarketModels.MarketSnapshot empty = new MarketModels.MarketSnapshot(
+                Instant.now(), Map.of());
+
+        assertThat(MarketService.weigh(snapshot)).isEqualTo(5);
+        assertThat(MarketService.weigh(empty)).isEqualTo(1);
+    }
+
+    @Test
+    void cacheEvictsByListingWeight() {
+        MarketProperties dense = new MarketProperties(
+                300, 50_000_000, 500_000_000, 60, 20, 10, 6, 10_000);
+        MarketService service = new MarketService(
+                new ListingProvider(5), dense, mock(ItemRepository.class), new SimpleMeterRegistry());
+
+        for (int id = 1; id <= 4; id++) {
+            service.snapshot(List.of(id));
+        }
+        service.cacheView().cleanUp();
+
+        assertThat(service.cacheView().estimatedSize()).isLessThanOrEqualTo(2);
+        assertThat(service.cacheView().stats().evictionCount()).isPositive();
+    }
+
+    @Test
+    void fetchSemaphoreRejectsWhenUniversalisSlotsAreExhausted() throws Exception {
+        MarketProperties limited = new MarketProperties(
+                300, 50_000_000, 500_000_000, 60, 20, 50_000, 1, 50);
+        BlockingProvider provider = new BlockingProvider();
+        MarketService service = new MarketService(
+                provider, limited, mock(ItemRepository.class), new SimpleMeterRegistry());
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var first = executor.submit(() -> service.snapshot(List.of(1)));
+            assertThat(provider.entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> service.snapshot(List.of(2)))
+                    .isInstanceOf(PlanBusyException.class);
+
+            provider.release.countDown();
+            assertThat(first.get(5, TimeUnit.SECONDS).items()).isEmpty();
+        } finally {
+            provider.release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private static MarketModels.ItemListings listings(int itemId, int count) {
+        List<MarketModels.Listing> listings = IntStream.range(0, count)
+                .mapToObj(index -> new MarketModels.Listing(
+                        39, "Omega", 100 + index, 1, false, Instant.now()))
+                .toList();
+        return new MarketModels.ItemListings(itemId, Instant.now(), listings);
+    }
+
+    private static final class ListingProvider implements MarketDataProvider {
+
+        private final int listingsPerItem;
+
+        private ListingProvider(int listingsPerItem) {
+            this.listingsPerItem = listingsPerItem;
+        }
+
+        @Override
+        public Map<Integer, MarketModels.ItemListings> fetchRegion(String region,
+                                                                   List<Integer> itemIds,
+                                                                   int listingsLimit) {
+            return itemIds.stream().collect(java.util.stream.Collectors.toMap(
+                    itemId -> itemId,
+                    itemId -> listings(itemId, listingsPerItem)));
+        }
+    }
+
+    private static final class BlockingProvider implements MarketDataProvider {
+
+        private final CountDownLatch entered = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicBoolean firstCall = new AtomicBoolean(true);
+
+        @Override
+        public Map<Integer, MarketModels.ItemListings> fetchRegion(String region,
+                                                                   List<Integer> itemIds,
+                                                                   int listingsLimit) {
+            if (firstCall.compareAndSet(true, false)) {
+                entered.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return Map.of();
+        }
     }
 
     private static MarketService service(MarketDataProvider provider, ItemRepository items) {

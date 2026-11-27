@@ -129,47 +129,49 @@ public class PlanService {
     }
 
     private PlanDtos.PlanResponse planInternal(PlanDtos.PlanRequest request) {
-        PreparedPlan prepared = prepare(request);
-        List<PlanModels.PlannerOption> options;
+        // SEC-01: hold a solver permit for preparation as well. Preparing a plan reads the
+        // catalog and may call Universalis, which used to be unbounded by any semaphore.
         acquirePermit();
         try {
-            options = ParetoFilter.nonDominated(planner.solve(toInput(prepared)));
+            PreparedPlan prepared = prepare(request);
+            List<PlanModels.PlannerOption> options =
+                    ParetoFilter.nonDominated(planner.solve(toInput(prepared)));
+            if (options.isEmpty()) {
+                throw new PlanInfeasibleException(
+                        "No feasible plan within " + prepared.maxMoves()
+                                + " moves. Try raising maxMoves or adding worlds.");
+            }
+
+            Map<Integer, PlanModels.RecipeDef> recipeById = prepared.graph().recipes().stream()
+                    .collect(toMap(PlanModels.RecipeDef::id, recipe -> recipe));
+
+            List<PlanDtos.PlanOption> plans = options.stream()
+                    .map(option -> toOption(
+                            option,
+                            prepared.itemNames(),
+                            prepared.worldsById(),
+                            recipeById,
+                            prepared.vendorPrices(),
+                            prepared.vendorOffers()))
+                    .toList();
+
+            List<String> warnings = new ArrayList<>(warnings(prepared));
+            if (plans.stream().anyMatch(plan -> !plan.provenOptimal())) {
+                warnings.add("At least one plan was not proven optimal within the solver time limit"
+                        + " (provenOptimal=false); a cheaper plan may exist.");
+            }
+
+            return new PlanDtos.PlanResponse(
+                    prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
+                    marketDataAsOf(prepared.snapshot()),
+                    prepared.strategy().name(),
+                    prepared.home().id(),
+                    prepared.maxMoves(),
+                    plans,
+                    List.copyOf(warnings));
         } finally {
             solvePermits.release();
         }
-        if (options.isEmpty()) {
-            throw new PlanInfeasibleException(
-                    "No feasible plan within " + prepared.maxMoves()
-                            + " moves. Try raising maxMoves or adding worlds.");
-        }
-
-        Map<Integer, PlanModels.RecipeDef> recipeById = prepared.graph().recipes().stream()
-                .collect(toMap(PlanModels.RecipeDef::id, recipe -> recipe));
-
-        List<PlanDtos.PlanOption> plans = options.stream()
-                .map(option -> toOption(
-                        option,
-                        prepared.itemNames(),
-                        prepared.worldsById(),
-                        recipeById,
-                        prepared.vendorPrices(),
-                        prepared.vendorOffers()))
-                .toList();
-
-        List<String> warnings = new ArrayList<>(warnings(prepared));
-        if (plans.stream().anyMatch(plan -> !plan.provenOptimal())) {
-            warnings.add("At least one plan was not proven optimal within the solver time limit"
-                    + " (provenOptimal=false); a cheaper plan may exist.");
-        }
-
-        return new PlanDtos.PlanResponse(
-                prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
-                marketDataAsOf(prepared.snapshot()),
-                prepared.strategy().name(),
-                prepared.home().id(),
-                prepared.maxMoves(),
-                plans,
-                List.copyOf(warnings));
     }
 
     private PlanDtos.PlanModelResponse modelInternal(PlanDtos.PlanRequest request) {
@@ -687,6 +689,17 @@ public class PlanService {
         if (request.maxMoves() != null
                 && (request.maxMoves() < 0 || request.maxMoves() > plannerProperties.maxMovesLimit())) {
             throw new BadRequestException("maxMoves must be between 0 and " + plannerProperties.maxMovesLimit());
+        }
+        // SEC-06: locks/qualityOverrides are bounded by the same limit as the recipe tree, so
+        // a request cannot force thousands of map entries and SQL parameters.
+        if (request.locks() != null && request.locks().size() > plannerProperties.maxRecipeItems()) {
+            throw new BadRequestException("locks must contain at most "
+                    + plannerProperties.maxRecipeItems() + " entries");
+        }
+        if (request.qualityOverrides() != null
+                && request.qualityOverrides().size() > plannerProperties.maxRecipeItems()) {
+            throw new BadRequestException("qualityOverrides must contain at most "
+                    + plannerProperties.maxRecipeItems() + " entries");
         }
         for (PlanDtos.Target target : request.targets()) {
             if (target == null || target.itemId() <= 0) {

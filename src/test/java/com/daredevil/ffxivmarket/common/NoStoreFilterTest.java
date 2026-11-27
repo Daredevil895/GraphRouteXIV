@@ -25,13 +25,27 @@ class NoStoreFilterTest {
 
     @Test
     void nonApiResponsesKeepTheirOwnCaching() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/actuator/health");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.doFilter(request, response, (servletRequest, servletResponse) -> {
         });
 
         assertThat(response.getHeader("Cache-Control")).isNull();
+    }
+
+    @Test
+    void operationalEndpointsAreNotCached() throws Exception {
+        for (String path : new String[]{"/actuator/health", "/actuator/prometheus",
+                "/v3/api-docs", "/swagger-ui.html", "/swagger-ui/index.html"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, (servletRequest, servletResponse) -> {
+            });
+
+            assertThat(response.getHeader("Cache-Control")).as(path).isEqualTo("no-store");
+        }
     }
 
     @Test

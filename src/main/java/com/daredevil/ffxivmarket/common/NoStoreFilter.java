@@ -1,6 +1,7 @@
 package com.daredevil.ffxivmarket.common;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -13,22 +14,26 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * B18: catalog and price responses must never be cached by a browser or an
- * intermediary. Market data has a short server-side TTL, so a stale client cache
- * would be misleading. Runs for every API response, including CORS preflight and
- * error bodies.
+ * B18 + SEC-08: catalog/price responses and operational endpoints must never be cached by a
+ * browser or an intermediary. Market data has a short server-side TTL; actuator and OpenAPI
+ * responses can leak topology and must not be stored either.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class NoStoreFilter extends OncePerRequestFilter {
 
-    private static final String API_PREFIX = "/api/v1/";
+    private static final List<String> NO_STORE_PREFIXES = List.of(
+            "/api/v1/",
+            "/actuator",
+            "/v3/api-docs",
+            "/swagger-ui");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        if (request.getRequestURI().startsWith(API_PREFIX)) {
+        String path = request.getRequestURI();
+        if (NO_STORE_PREFIXES.stream().anyMatch(path::startsWith)) {
             response.setHeader("Cache-Control", "no-store");
         }
         filterChain.doFilter(request, response);

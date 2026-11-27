@@ -1,12 +1,27 @@
 # Caddy: один origin. Замените домен и путь.
 # TLS Caddy получит автоматически; за Cloudflare оставьте proxy включённым
 # и режим SSL/TLS = Full (strict).
+#
+# Реальный IP за Cloudflare: включите доверие только к диапазонам Cloudflare
+# и передачу client IP, иначе rate limit будет считать по IP edge-сервера:
+# {
+#   servers {
+#     trusted_proxies static 173.245.48.0/20 103.21.244.0/22 ...  # актуальные диапазоны
+#     client_ip_headers CF-Connecting-IP X-Forwarded-For
+#   }
+# }
+# и на бэкенде APP_RATE_LIMIT_TRUST_FORWARDED=true.
 
 market.example.com {
 	root * /opt/ffxiv-market/frontend/dist
 	encode zstd gzip
 
-	# API -> Spring Boot на localhost.
+	# Ограничение тела запроса: планы маленькие, 256 КБ с запасом.
+	request_body {
+		max_size 256KB
+	}
+
+	# API -> Spring Boot на loopback.
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8080
 	}
@@ -15,18 +30,31 @@ market.example.com {
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
 
-	# index.html не кэшируем: после деплоя должна подхватиться новая сборка.
+	# index.html и theme-init.js не кэшируем: после деплоя нужна новая версия.
 	@html path / /index.html
 	header @html Cache-Control "no-cache"
+	@theme path /theme-init.js
+	header @theme Cache-Control "no-cache"
 
-	# WASM должен отдаваться как application/wasm (Caddy знает .wasm из mime.types,
+	# Security-заголовки. HSTS включайте после проверки всех поддоменов;
+	# includeSubDomains добавляйте осознанно.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://xivapi.com data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+
+	# WASM отдаётся как application/wasm (Caddy знает .wasm из mime.types;
 	# проверьте: curl -I https://market.example.com/assets/<hash>.wasm).
-	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://xivapi.com data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
-	header Referrer-Policy "strict-origin-when-cross-origin"
-	header X-Content-Type-Options "nosniff"
-
 	handle {
 		try_files {path} /index.html
 		file_server
 	}
 }
+
+# Вариант B (API на отдельном поддомене): добавьте его origin в connect-src,
+# например: connect-src 'self' https://api.example.com
+# и задайте APP_CORS_ALLOWED_ORIGINS=https://market.example.com на бэкенде.
