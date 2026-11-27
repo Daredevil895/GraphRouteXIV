@@ -2,6 +2,7 @@ export default {
   app: {
     name: 'FFXIV Market Planner',
     tagline: 'План закупок для крафта',
+    skipToContent: 'Перейти к основному содержимому',
   },
   header: {
     themeDark: 'Включить тёмную тему',
@@ -14,6 +15,10 @@ export default {
     placeholder: 'Поиск по английскому названию',
     hint: 'Введите минимум 2 символа.',
     noResults: 'Ничего не найдено.',
+    resultsCount_one: '{{count}} результат',
+    resultsCount_few: '{{count}} результата',
+    resultsCount_many: '{{count}} результатов',
+    resultsCount_other: '{{count}} результата',
     marketable: 'Продаётся',
     notMarketable: 'Не продаётся',
     notMarketableHint: 'Этот предмет нельзя продать или купить на рынке.',
@@ -70,6 +75,8 @@ export default {
   prices: {
     asOf: 'Цены на {{time}}',
     badge: 'Цены {{time}}',
+    receivedAt: 'Цены получены {{time}}',
+    listingsAsOf: 'листинги на {{time}}',
     justNow: 'только что',
     minutesAgo_one: '{{count}} минуту назад',
     minutesAgo_few: '{{count}} минуты назад',
@@ -141,8 +148,11 @@ export default {
     badRequest: 'Запрос отклонён. Проверьте цели и домашний мир.',
     notFound: 'Предмет или мир не найден.',
     infeasible: 'За {{moves}} переходов собрать план нельзя. Увеличьте лимит.',
+    infeasibleRunsHint:
+      'Большие количества могут упираться в лимит {{runs}} запусков рецепта на предмет.',
     infeasibleAction: 'Поднять лимит до {{moves}}',
     busy: 'Сервер занят. Попробуйте через несколько секунд.',
+    busyRetry: 'Сервер занят. Попробуйте через {{seconds}} с.',
     prices: 'Цены временно недоступны.',
     server: 'Ошибка сервера. Попробуйте позже.',
     network: 'Сервер недоступен. Проверьте, что API запущен.',

@@ -2,6 +2,7 @@ export default {
   app: {
     name: 'FFXIV Market Planner',
     tagline: 'Crafting shopping plan',
+    skipToContent: 'Skip to main content',
   },
   header: {
     themeDark: 'Switch to dark theme',
@@ -14,6 +15,8 @@ export default {
     placeholder: 'Search by English item name',
     hint: 'Type at least 2 characters.',
     noResults: 'Nothing found.',
+    resultsCount_one: '{{count}} result',
+    resultsCount_other: '{{count}} results',
     marketable: 'Marketable',
     notMarketable: 'Not marketable',
     notMarketableHint: 'This item cannot be sold or bought on the market.',
@@ -68,6 +71,8 @@ export default {
   prices: {
     asOf: 'Prices as of {{time}}',
     badge: 'Prices {{time}}',
+    receivedAt: 'Prices received {{time}}',
+    listingsAsOf: 'listings as of {{time}}',
     justNow: 'just now',
     minutesAgo_one: '{{count}} minute ago',
     minutesAgo_other: '{{count}} minutes ago',
@@ -137,8 +142,11 @@ export default {
     badRequest: 'The request was rejected. Check the targets and home world.',
     notFound: 'Item or world not found.',
     infeasible: 'A plan within {{moves}} moves is not possible. Increase the limit.',
+    infeasibleRunsHint:
+      'Large quantities can hit the limit of {{runs}} recipe runs per item.',
     infeasibleAction: 'Raise limit to {{moves}}',
     busy: 'The server is busy. Try again in a few seconds.',
+    busyRetry: 'The server is busy. Try again in {{seconds}} s.',
     prices: 'Market prices are temporarily unavailable.',
     server: 'Server error. Try again later.',
     network: 'Cannot reach the server. Check that the API is running.',

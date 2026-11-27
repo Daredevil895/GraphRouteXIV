@@ -1,3 +1,4 @@
+import { useRef, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { PlanOption } from '../../api/types'
@@ -16,6 +17,54 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
   // Defensive filter: the solver already drops dominated points, but a cached
   // or server-provided list might still contain them.
   const rows = filterDominatedIndexed(plans)
+  const rowRefs = useRef<Array<HTMLTableRowElement | null>>([])
+
+  const selectedPosition = rows.findIndex((row) => row.index === selected)
+  const tabbablePosition = selectedPosition >= 0 ? selectedPosition : 0
+
+  const selectAndFocus = (position: number) => {
+    const row = rows[position]
+    if (!row) {
+      return
+    }
+    if (row.index !== selected) {
+      onSelect(row.index)
+    }
+    rowRefs.current[position]?.focus()
+  }
+
+  const onRowKeyDown = (
+    event: KeyboardEvent<HTMLTableRowElement>,
+    position: number,
+  ) => {
+    switch (event.key) {
+      case 'Enter':
+      case ' ':
+        event.preventDefault()
+        onSelect(rows[position].index)
+        break
+      case 'ArrowDown':
+      case 'ArrowRight':
+        event.preventDefault()
+        selectAndFocus(Math.min(rows.length - 1, position + 1))
+        break
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        event.preventDefault()
+        selectAndFocus(Math.max(0, position - 1))
+        break
+      case 'Home':
+        event.preventDefault()
+        selectAndFocus(0)
+        break
+      case 'End':
+        event.preventDefault()
+        selectAndFocus(rows.length - 1)
+        break
+      default:
+        break
+    }
+  }
 
   return (
     <section className="card" aria-labelledby="pareto-title">
@@ -44,11 +93,17 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ plan, index }) => (
+            {rows.map(({ plan, index }, position) => (
               <tr
                 key={`${plan.moves}-${plan.totalCost}-${index}`}
+                ref={(element) => {
+                  rowRefs.current[position] = element
+                }}
                 className={index === selected ? styles.selectedRow : undefined}
+                tabIndex={position === tabbablePosition ? 0 : -1}
+                aria-current={index === selected ? 'true' : undefined}
                 onClick={() => onSelect(index)}
+                onKeyDown={(event) => onRowKeyDown(event, position)}
               >
                 <td className={styles.radioCell}>
                   <input
@@ -56,6 +111,7 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
                     name="pareto-plan"
                     checked={index === selected}
                     onChange={() => onSelect(index)}
+                    tabIndex={-1}
                     aria-label={t('results.selectPlan', { index: index + 1 })}
                   />
                 </td>

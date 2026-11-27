@@ -1,5 +1,6 @@
 import type { PlanModelResponse, PlanOption } from '../api/types'
 import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from './budget'
+import type { SolverLimits } from './limits'
 import type { SolverRequest, SolverResponse } from './protocol'
 import type { SolveProgress } from './solve'
 
@@ -7,6 +8,8 @@ export interface WorkerSolveOptions {
   maxMoves: number
   timeLimitSec?: number
   budgetMs?: number
+  /** Round-3 `/meta` limits; the worker falls back to the defaults when absent. */
+  limits?: SolverLimits
   onProgress?: (progress: SolveProgress) => void
 }
 
@@ -39,6 +42,7 @@ export class SolverCancelledError extends Error {
 }
 
 interface PendingSolve {
+  id: number
   resolve: (result: WorkerSolveResult) => void
   reject: (error: Error) => void
   onProgress?: (progress: SolveProgress) => void
@@ -46,6 +50,7 @@ interface PendingSolve {
 
 let worker: Worker | null = null
 let pending: PendingSolve | null = null
+let nextRequestId = 1
 
 function workerFailure(error: unknown): SolverFailureError {
   if (error instanceof SolverFailureError) {
@@ -76,7 +81,8 @@ function ensureWorker(): Worker {
 
   instance.onmessage = (event: MessageEvent<SolverResponse>) => {
     const message = event.data
-    if (!pending) {
+    if (!pending || message.id !== pending.id) {
+      // A late result from a cancelled request must not reach the UI.
       return
     }
 
@@ -133,21 +139,30 @@ export function solveInWorker(
     return Promise.reject(workerFailure(error))
   }
 
+  const id = nextRequestId
+  nextRequestId += 1
+
   return new Promise<WorkerSolveResult>((resolve, reject) => {
-    pending = { resolve, reject, onProgress: options.onProgress }
+    pending = { id, resolve, reject, onProgress: options.onProgress }
 
     const request: SolverRequest = {
       type: 'solve',
+      id,
       model,
       maxMoves: options.maxMoves,
       timeLimitSec: options.timeLimitSec ?? DEFAULT_TIME_LIMIT_SEC,
       budgetMs: options.budgetMs ?? defaultBudgetMs(options.maxMoves),
+      limits: options.limits,
     }
 
     instance.postMessage(request)
   })
 }
 
+/**
+ * Asks the worker to stop at the next K instead of terminating it, so the
+ * 3.6 MB WASM module stays loaded for the next calculation.
+ */
 export function cancelWorkerSolve(): void {
   if (!pending) {
     return
@@ -156,8 +171,15 @@ export function cancelWorkerSolve(): void {
   const current = pending
   pending = null
 
+  worker?.postMessage({ type: 'cancel', id: current.id })
+  current.reject(new SolverCancelledError())
+}
+
+/** Terminates the worker. Only for unmount or a fatal worker error. */
+export function disposeSolverWorker(): void {
+  const current = pending
+  pending = null
   worker?.terminate()
   worker = null
-
-  current.reject(new SolverCancelledError())
+  current?.reject(new SolverCancelledError())
 }

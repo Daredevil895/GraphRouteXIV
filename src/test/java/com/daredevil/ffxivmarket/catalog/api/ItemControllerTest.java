@@ -52,6 +52,22 @@ class ItemControllerTest {
     }
 
     @Test
+    void limitBelowRangeIsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/items").param("q", "walnut").param("limit", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("bad_request"))
+                .andExpect(jsonPath("$.detail").value("limit must be between 1 and 100"));
+    }
+
+    @Test
+    void limitAboveRangeIsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/items").param("q", "walnut").param("limit", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("bad_request"))
+                .andExpect(jsonPath("$.detail").value("limit must be between 1 and 100"));
+    }
+
+    @Test
     void unknownItemIsNotFound() throws Exception {
         when(catalog.findItem(999)).thenReturn(Optional.empty());
 

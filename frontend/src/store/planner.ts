@@ -21,6 +21,7 @@ import {
   SolverFailureError,
 } from '../solver/client'
 import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from '../solver/budget'
+import { resolveLimits } from '../solver/limits'
 import type { SolveProgress } from '../solver/solve'
 
 export const FALLBACK_MAX_TARGETS = 40
@@ -59,6 +60,7 @@ export interface AppError {
   maxMoves?: number
   items?: UnavailableItem[]
   canCraftFallback?: boolean
+  retryAfterSec?: number
 }
 
 export interface ItemsUnavailableState {
@@ -71,6 +73,7 @@ type Status = 'idle' | 'loading' | 'success' | 'error'
 interface CachedResult {
   key: string
   pricesAsOf: string
+  marketDataAsOf: string | null
   computedAt: number
   plans: PlanOption[]
   warnings: string[]
@@ -101,6 +104,7 @@ interface PlannerState {
 
   plans: PlanOption[]
   pricesAsOf: string | null
+  marketDataAsOf: string | null
   computedAt: number | null
   stale: boolean
   solverMode: SolverMode | null
@@ -195,7 +199,12 @@ function mapError(error: unknown, requestedMoves: number): AppError {
       }
     }
     if (error.status === 429 || error.status === 503) {
-      return { kind: 'busy', status: error.status, detail: error.detail }
+      return {
+        kind: 'busy',
+        status: error.status,
+        detail: error.detail,
+        retryAfterSec: error.retryAfterSec,
+      }
     }
     if (error.status === 404) {
       return { kind: 'notFound', status: error.status, detail: error.detail }
@@ -265,6 +274,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
 
   plans: [],
   pricesAsOf: null,
+  marketDataAsOf: null,
   computedAt: null,
   stale: false,
   solverMode: null,
@@ -338,6 +348,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         targets,
         plans: [],
         pricesAsOf: null,
+        marketDataAsOf: null,
         computedAt: null,
         stale: false,
         solverMode: null,
@@ -529,6 +540,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         cachedResult = {
           key,
           pricesAsOf: response.pricesAsOf,
+          marketDataAsOf: response.marketDataAsOf ?? null,
           computedAt,
           plans,
           warnings: response.warnings ?? [],
@@ -540,6 +552,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         set({
           plans,
           pricesAsOf: response.pricesAsOf,
+          marketDataAsOf: response.marketDataAsOf ?? null,
           computedAt,
           warnings: response.warnings ?? [],
           selectedPlan: 0,
@@ -578,6 +591,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         set({
           plans: cachedResult.plans,
           pricesAsOf: cachedResult.pricesAsOf,
+          marketDataAsOf: cachedResult.marketDataAsOf,
           computedAt: cachedResult.computedAt,
           warnings: cachedResult.warnings,
           selectedPlan: 0,
@@ -601,6 +615,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         maxMoves: body.maxMoves,
         timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
         budgetMs: defaultBudgetMs(body.maxMoves),
+        limits: resolveLimits(state.meta?.limits, state.meta?.routeCost),
         onProgress: (progress) => set({ solverProgress: progress }),
       })
 
@@ -622,6 +637,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       cachedResult = {
         key,
         pricesAsOf: model.pricesAsOf,
+        marketDataAsOf: model.marketDataAsOf ?? null,
         computedAt,
         plans: outcome.plans,
         warnings: model.warnings ?? [],
@@ -634,6 +650,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       set({
         plans: outcome.plans,
         pricesAsOf: model.pricesAsOf,
+        marketDataAsOf: model.marketDataAsOf ?? null,
         computedAt,
         warnings: model.warnings ?? [],
         selectedPlan: 0,

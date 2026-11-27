@@ -13,7 +13,10 @@ import org.springframework.web.bind.annotation.RestController;
 import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.api.dto.Dtos;
 import com.daredevil.ffxivmarket.catalog.model.Rows;
+import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
+import com.daredevil.ffxivmarket.optimize.PlanLimits;
+import com.daredevil.ffxivmarket.optimize.RouteCost;
 
 @RestController
 @RequestMapping("/api/v1/meta")
@@ -21,10 +24,14 @@ public class MetaController {
 
     private final CatalogService catalog;
     private final PlannerProperties plannerProperties;
+    private final MarketProperties marketProperties;
 
-    public MetaController(CatalogService catalog, PlannerProperties plannerProperties) {
+    public MetaController(CatalogService catalog,
+                          PlannerProperties plannerProperties,
+                          MarketProperties marketProperties) {
         this.catalog = catalog;
         this.plannerProperties = plannerProperties;
+        this.marketProperties = marketProperties;
     }
 
     @GetMapping
@@ -59,7 +66,16 @@ public class MetaController {
                 new Dtos.Limits(
                         plannerProperties.maxTargets(),
                         plannerProperties.maxRecipeItems(),
-                        plannerProperties.maxMovesLimit()),
+                        plannerProperties.maxMovesLimit(),
+                        marketProperties.maxLotsPerItem(),
+                        PlanLimits.MAX_RUNS_PER_RECIPE,
+                        PlanLimits.MAX_VENDOR_QUANTITY),
+                new Dtos.RouteCostView(
+                        RouteCost.EU_WORLD,
+                        RouteCost.MATERIA_WORLD,
+                        RouteCost.EU_BASE,
+                        RouteCost.MATERIA_BASE,
+                        RouteCost.BOTH_DISCOUNT),
                 dataCenters);
     }
 }

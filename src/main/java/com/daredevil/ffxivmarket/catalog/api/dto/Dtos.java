@@ -73,6 +73,7 @@ public final class Dtos {
             String patch,
             Instant importedAt,
             Limits limits,
+            RouteCostView routeCost,
             List<DataCenterView> dataCenters
     ) {
     }
@@ -80,7 +81,19 @@ public final class Dtos {
     public record Limits(
             int maxTargets,
             int maxRecipeItems,
-            int maxMoves
+            int maxMoves,
+            int maxLotsPerSku,
+            int maxRunsPerRecipe,
+            int maxVendorQuantity
+    ) {
+    }
+
+    public record RouteCostView(
+            int euWorld,
+            int materiaWorld,
+            int euBase,
+            int materiaBase,
+            int bothDiscount
     ) {
     }
 }

@@ -1,0 +1,32 @@
+# Caddy: один origin. Замените домен и путь.
+# TLS Caddy получит автоматически; за Cloudflare оставьте proxy включённым
+# и режим SSL/TLS = Full (strict).
+
+market.example.com {
+	root * /opt/ffxiv-market/frontend/dist
+	encode zstd gzip
+
+	# API -> Spring Boot на localhost.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Хешированные ассеты можно кэшировать навсегда.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	# index.html не кэшируем: после деплоя должна подхватиться новая сборка.
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+
+	# WASM должен отдаваться как application/wasm (Caddy знает .wasm из mime.types,
+	# проверьте: curl -I https://market.example.com/assets/<hash>.wasm).
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://xivapi.com data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+	header Referrer-Policy "strict-origin-when-cross-origin"
+	header X-Content-Type-Options "nosniff"
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

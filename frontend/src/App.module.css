@@ -4,6 +4,27 @@
   min-height: 100vh;
 }
 
+.skipLink {
+  position: absolute;
+  top: -60px;
+  left: 12px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.skipLink:focus {
+  top: 12px;
+}
+
+.main:focus {
+  outline: none;
+}
+
 .main {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);

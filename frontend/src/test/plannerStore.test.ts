@@ -24,7 +24,21 @@ const plan: PlanOption = {
 const meta: MetaResponse = {
   patch: '7.58',
   importedAt: null,
-  limits: { maxTargets: 2, maxRecipeItems: 250, maxMoves: 20 },
+  limits: {
+    maxTargets: 2,
+    maxRecipeItems: 250,
+    maxMoves: 20,
+    maxLotsPerSku: 60,
+    maxRunsPerRecipe: 999,
+    maxVendorQuantity: 999,
+  },
+  routeCost: {
+    euWorld: 1,
+    materiaWorld: 1,
+    euBase: 1,
+    materiaBase: 7,
+    bothDiscount: 1,
+  },
   dataCenters: [],
 }
 

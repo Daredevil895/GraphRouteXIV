@@ -28,6 +28,7 @@ import com.daredevil.ffxivmarket.catalog.repo.VendorNpcRepository;
 import com.daredevil.ffxivmarket.catalog.repo.VendorOfferRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.common.NotFoundException;
+import com.daredevil.ffxivmarket.common.PlanBusyException;
 import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
 import com.daredevil.ffxivmarket.market.MarketService;
@@ -56,7 +57,7 @@ class PlanServiceValidationTest {
             vendorNpcs,
             planner,
             new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
-            new PlannerProperties(2, 15000, 40, 250, 20),
+            new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
             new SimpleMeterRegistry());
 
     @Test
@@ -170,7 +171,7 @@ class PlanServiceValidationTest {
                 mock(VendorNpcRepository.class),
                 new CpSatPlanner(),
                 new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
-                new PlannerProperties(2, 15000, 40, 250, 20),
+                new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
                 new SimpleMeterRegistry());
 
         PlanDtos.PlanResponse response = realSolverService.plan(request(39, targets(8032), 4));
@@ -267,6 +268,119 @@ class PlanServiceValidationTest {
         assertThat(vendorPurchase.vendor().zone()).isEqualTo("Limsa Lominsa Lower Decks");
         assertThat(vendorPurchase.vendor().x()).isEqualTo(10.0);
         assertThat(vendorPurchase.vendor().y()).isEqualTo(11.43);
+    }
+
+    @Test
+    void marketDataAsOfIsNewestListingUploadTruncatedToMillis() {
+        givenWorlds();
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973738642Z"),
+                Map.of(
+                        5371, new MarketModels.ItemListings(
+                                5371, Instant.parse("2026-11-27T21:00:00.123456Z"), List.of()),
+                        5388, new MarketModels.ItemListings(
+                                5388, Instant.parse("2026-11-27T21:30:00.987654Z"), List.of()))));
+        when(planner.solve(any())).thenReturn(List.of(option(0, 100, true)));
+
+        PlanDtos.PlanResponse response = service.plan(request(39, targets(5371), 4));
+
+        assertThat(response.pricesAsOf()).isEqualTo(Instant.parse("2026-11-27T21:41:08.973Z"));
+        assertThat(response.marketDataAsOf()).isEqualTo(Instant.parse("2026-11-27T21:30:00.987Z"));
+    }
+
+    @Test
+    void marketDataAsOfIsNullWhenNoListingsAreKnown() {
+        givenWorlds();
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973Z"), Map.of()));
+
+        PlanDtos.PlanModelResponse model = service.planModel(request(39, targets(5371), 4));
+
+        assertThat(model.pricesAsOf()).isEqualTo(Instant.parse("2026-11-27T21:41:08.973Z"));
+        assertThat(model.marketDataAsOf()).isNull();
+    }
+
+    @Test
+    void modelExposesMinimumVendorPricePerItem() {
+        givenWorlds();
+        ItemEntity greens = item(4868, "Gysahl Greens", true, false, false);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(greens));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(4868), Map.of(), List.of(), Map.of(4868, 1)));
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973Z"), Map.of()));
+        VendorOfferEntity known = offer(4868, 1000168, 29, 36);
+        VendorOfferEntity unknown = offer(4868, 1054637, 0, 40);
+        VendorOfferEntity other = offer(4868, 1000169, 30, 36);
+        when(vendorOffers.findAllByItemIdIn(any())).thenReturn(List.of(known, unknown, other));
+
+        PlanDtos.PlanModelResponse model = service.planModel(request(39, targets(4868), 4));
+
+        assertThat(model.vendors()).hasSize(3);
+        assertThat(model.vendorPrices()).containsExactly(Map.entry(4868, 36L));
+    }
+
+    @Test
+    void modelPermitIsSeparateFromTheSolverPermit() throws Exception {
+        givenWorlds();
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        when(planner.solve(any())).thenReturn(List.of(option(0, 100, true)));
+
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch firstEntered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(market.snapshot(any(), anyBoolean())).thenAnswer(invocation -> {
+            if (calls.incrementAndGet() == 1) {
+                firstEntered.countDown();
+                release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            return new MarketModels.MarketSnapshot(
+                    Instant.parse("2026-11-27T21:41:08.973Z"), Map.of());
+        });
+
+        PlanService limited = new PlanService(
+                catalog,
+                graphService,
+                market,
+                itemRepository,
+                vendorOffers,
+                vendorNpcs,
+                planner,
+                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20),
+                new PlannerProperties(2, 15000, 40, 250, 20, 1, 200),
+                new SimpleMeterRegistry());
+
+        java.util.concurrent.ExecutorService executor =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<PlanDtos.PlanModelResponse> first =
+                    executor.submit(() -> limited.planModel(request(39, targets(5371), 4)));
+            assertThat(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> limited.planModel(request(39, targets(5371), 4)))
+                    .isInstanceOf(PlanBusyException.class);
+
+            // The model semaphore must not throttle the regular /plans endpoint.
+            PlanDtos.PlanResponse plan = limited.plan(request(39, targets(5371), 4));
+            assertThat(plan.plans()).isNotEmpty();
+
+            release.countDown();
+            assertThat(first.get(5, java.util.concurrent.TimeUnit.SECONDS).homeWorldId()).isEqualTo(39);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private static VendorOfferEntity offer(int itemId, int npcId, int zoneId, long price) {

@@ -6,6 +6,7 @@ import { ResultsPanel } from './features/results/ResultsPanel'
 import { SearchPanel } from './features/search/SearchPanel'
 import { SettingsPanel } from './features/settings/SettingsPanel'
 import { TargetsPanel } from './features/targets/TargetsPanel'
+import { disposeSolverWorker } from './solver/client'
 import { usePlannerStore } from './store/planner'
 import styles from './App.module.css'
 
@@ -26,6 +27,12 @@ export default function App() {
   useEffect(() => {
     void loadMeta()
   }, [loadMeta])
+
+  useEffect(() => {
+    // The worker (and its 3.6 MB WASM module) lives with the app; terminate it
+    // only when the app itself unmounts.
+    return () => disposeSolverWorker()
+  }, [])
 
   useEffect(() => {
     if (status !== 'success' || plansCount === 0 || !pricesAsOf || dirty || hasError) {
@@ -52,9 +59,12 @@ export default function App() {
 
   return (
     <div className={styles.app}>
+      <a className={styles.skipLink} href="#content">
+        {t('app.skipToContent')}
+      </a>
       <Header patch={patch} />
 
-      <main id="content" className={styles.main}>
+      <main id="content" tabIndex={-1} className={styles.main}>
         <aside className={styles.sidebar}>
           <SearchPanel />
           <TargetsPanel />

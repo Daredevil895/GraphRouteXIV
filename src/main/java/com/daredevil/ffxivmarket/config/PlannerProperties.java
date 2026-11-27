@@ -8,6 +8,8 @@ public record PlannerProperties(
         long queueTimeoutMillis,
         int maxTargets,
         int maxRecipeItems,
-        int maxMovesLimit
+        int maxMovesLimit,
+        int maxConcurrentModels,
+        long modelQueueTimeoutMillis
 ) {
 }

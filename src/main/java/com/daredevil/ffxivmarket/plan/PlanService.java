@@ -2,6 +2,7 @@ package com.daredevil.ffxivmarket.plan;
 
 import static java.util.stream.Collectors.toMap;
 
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,7 +11,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.stereotype.Service;
@@ -55,6 +58,8 @@ public class PlanService {
     private final Timer planTimer;
     private final java.util.concurrent.Semaphore solvePermits;
     private final long queueTimeoutMillis;
+    private final Semaphore modelPermits;
+    private final long modelQueueTimeoutMillis;
     private final PlannerProperties plannerProperties;
     private final io.micrometer.core.instrument.DistributionSummary treeSize;
 
@@ -87,6 +92,9 @@ public class PlanService {
         this.solvePermits = new java.util.concurrent.Semaphore(
                 Math.max(1, plannerProperties.maxConcurrentSolves()), true);
         this.queueTimeoutMillis = Math.max(1, plannerProperties.queueTimeoutMillis());
+        this.modelPermits = new Semaphore(
+                Math.max(1, plannerProperties.maxConcurrentModels()), true);
+        this.modelQueueTimeoutMillis = Math.max(1, plannerProperties.modelQueueTimeoutMillis());
         io.micrometer.core.instrument.Gauge.builder(
                         "planner.permits.available", solvePermits, semaphore -> semaphore.availablePermits())
                 .description("Free solver slots")
@@ -95,6 +103,14 @@ public class PlanService {
                         "planner.queue.length", solvePermits, semaphore -> semaphore.getQueueLength())
                 .description("Requests waiting for a solver slot")
                 .register(meterRegistry);
+        io.micrometer.core.instrument.Gauge.builder(
+                        "planner.model.permits.available", modelPermits, Semaphore::availablePermits)
+                .description("Free /plans/model slots")
+                .register(meterRegistry);
+        io.micrometer.core.instrument.Gauge.builder(
+                        "planner.model.queue.length", modelPermits, Semaphore::getQueueLength)
+                .description("Requests waiting for a /plans/model slot")
+                .register(meterRegistry);
     }
 
     public PlanDtos.PlanResponse plan(PlanDtos.PlanRequest request) {
@@ -102,7 +118,14 @@ public class PlanService {
     }
 
     public PlanDtos.PlanModelResponse planModel(PlanDtos.PlanRequest request) {
-        return planTimer.record(() -> modelInternal(request));
+        return planTimer.record(() -> {
+            acquirePermit(modelPermits, modelQueueTimeoutMillis);
+            try {
+                return modelInternal(request);
+            } finally {
+                modelPermits.release();
+            }
+        });
     }
 
     private PlanDtos.PlanResponse planInternal(PlanDtos.PlanRequest request) {
@@ -141,6 +164,7 @@ public class PlanService {
 
         return new PlanDtos.PlanResponse(
                 prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
+                marketDataAsOf(prepared.snapshot()),
                 prepared.strategy().name(),
                 prepared.home().id(),
                 prepared.maxMoves(),
@@ -222,6 +246,7 @@ public class PlanService {
 
         return new PlanDtos.PlanModelResponse(
                 prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
+                marketDataAsOf(prepared.snapshot()),
                 prepared.strategy().name(),
                 prepared.home().id(),
                 prepared.maxMoves(),
@@ -232,6 +257,7 @@ public class PlanService {
                 recipes,
                 lots,
                 vendors,
+                Map.copyOf(prepared.vendorPrices()),
                 warnings(prepared));
     }
 
@@ -480,14 +506,32 @@ public class PlanService {
     }
 
     private void acquirePermit() {
+        acquirePermit(solvePermits, queueTimeoutMillis);
+    }
+
+    private void acquirePermit(Semaphore permits, long timeoutMillis) {
         try {
-            if (!solvePermits.tryAcquire(queueTimeoutMillis, TimeUnit.MILLISECONDS)) {
+            if (!permits.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
                 throw new PlanBusyException("Planner is busy, try again in a few seconds");
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new PlanBusyException("Planner request was interrupted");
         }
+    }
+
+    /**
+     * B13: freshness of the market listings themselves, independent of when the cache
+     * snapshot was taken. This is the newest {@code lastUploadTime} among the requested
+     * items, or {@code null} when Universalis reported no data at all.
+     */
+    private static Instant marketDataAsOf(MarketModels.MarketSnapshot snapshot) {
+        return snapshot.items().values().stream()
+                .map(MarketModels.ItemListings::lastUploadTime)
+                .filter(Objects::nonNull)
+                .max(Instant::compareTo)
+                .map(instant -> instant.truncatedTo(ChronoUnit.MILLIS))
+                .orElse(null);
     }
 
     private static PlanModels.PlannerInput toInput(PreparedPlan prepared) {

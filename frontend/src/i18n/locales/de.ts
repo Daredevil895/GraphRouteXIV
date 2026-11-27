@@ -2,6 +2,7 @@ export default {
   app: {
     name: 'FFXIV Market Planner',
     tagline: 'Handwerks-Einkaufsplan',
+    skipToContent: 'Zum Hauptinhalt springen',
   },
   header: {
     themeDark: 'Zum dunklen Design wechseln',
@@ -14,6 +15,8 @@ export default {
     placeholder: 'Nach englischem Namen suchen',
     hint: 'Mindestens 2 Zeichen eingeben.',
     noResults: 'Nichts gefunden.',
+    resultsCount_one: '{{count}} Ergebnis',
+    resultsCount_other: '{{count}} Ergebnisse',
     marketable: 'Handelbar',
     notMarketable: 'Nicht handelbar',
     notMarketableHint: 'Dieser Gegenstand kann nicht am Markt gehandelt werden.',
@@ -68,6 +71,8 @@ export default {
   prices: {
     asOf: 'Preise vom {{time}}',
     badge: 'Preise {{time}}',
+    receivedAt: 'Preise erhalten {{time}}',
+    listingsAsOf: 'Angebote vom {{time}}',
     justNow: 'gerade eben',
     minutesAgo_one: 'vor {{count}} Minute',
     minutesAgo_other: 'vor {{count}} Minuten',
@@ -137,8 +142,11 @@ export default {
     badRequest: 'Anfrage abgelehnt. Prüfe Ziele und Heimatwelt.',
     notFound: 'Gegenstand oder Welt nicht gefunden.',
     infeasible: 'Mit {{moves}} Reisen nicht möglich. Erhöhe das Limit.',
+    infeasibleRunsHint:
+      'Große Mengen können das Limit von {{runs}} Rezeptdurchläufen pro Gegenstand erreichen.',
     infeasibleAction: 'Limit auf {{moves}} erhöhen',
     busy: 'Server beschäftigt. In einigen Sekunden erneut versuchen.',
+    busyRetry: 'Server beschäftigt. Versuche es in {{seconds}} s erneut.',
     prices: 'Preise vorübergehend nicht verfügbar.',
     server: 'Serverfehler. Später erneut versuchen.',
     network: 'Server nicht erreichbar. Läuft die API?',

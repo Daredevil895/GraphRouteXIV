@@ -56,6 +56,7 @@ class PlanControllerTest {
                 List.of("Omega", "Phoenix"));
         when(planService.plan(any())).thenReturn(new PlanDtos.PlanResponse(
                 Instant.parse("2026-11-27T00:00:00Z"),
+                Instant.parse("2026-11-26T23:55:00Z"),
                 "AUTO",
                 39,
                 4,
@@ -70,6 +71,7 @@ class PlanControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.homeWorldId").value(39))
                 .andExpect(jsonPath("$.maxMoves").value(4))
+                .andExpect(jsonPath("$.marketDataAsOf").value("2026-11-26T23:55:00Z"))
                 .andExpect(jsonPath("$.plans[0].provenOptimal").value(true))
                 .andExpect(jsonPath("$.plans[0].crafts[0].recipeId").value(1056))
                 .andExpect(jsonPath("$.plans[0].crafts[0].hq").value(false))
@@ -82,6 +84,7 @@ class PlanControllerTest {
     void modelExposesCanHqAndEchoedParameters() throws Exception {
         when(planService.planModel(any())).thenReturn(new PlanDtos.PlanModelResponse(
                 Instant.parse("2026-11-27T00:00:00Z"),
+                Instant.parse("2026-11-26T23:55:00Z"),
                 "AUTO",
                 39,
                 4,
@@ -92,6 +95,7 @@ class PlanControllerTest {
                 List.of(new PlanDtos.RecipeModel(1496, 2588, 1, false, List.of())),
                 List.of(),
                 List.of(),
+                Map.of(4868, 36L),
                 List.of()));
 
         mockMvc.perform(post("/api/v1/plans/model")
@@ -102,6 +106,8 @@ class PlanControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.homeWorldId").value(39))
                 .andExpect(jsonPath("$.maxMoves").value(4))
+                .andExpect(jsonPath("$.marketDataAsOf").value("2026-11-26T23:55:00Z"))
+                .andExpect(jsonPath("$.vendorPrices.4868").value(36))
                 .andExpect(jsonPath("$.recipes[0].canHq").value(false));
     }
 

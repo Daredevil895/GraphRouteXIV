@@ -97,6 +97,7 @@ public final class PlanDtos {
 
     public record PlanResponse(
             Instant pricesAsOf,
+            Instant marketDataAsOf,
             String craftStrategy,
             int homeWorldId,
             int maxMoves,
@@ -163,6 +164,7 @@ public final class PlanDtos {
 
     public record PlanModelResponse(
             Instant pricesAsOf,
+            Instant marketDataAsOf,
             String craftStrategy,
             int homeWorldId,
             int maxMoves,
@@ -173,6 +175,7 @@ public final class PlanDtos {
             List<RecipeModel> recipes,
             List<LotModel> lots,
             List<VendorModel> vendors,
+            Map<Integer, Long> vendorPrices,
             List<String> warnings
     ) {
     }

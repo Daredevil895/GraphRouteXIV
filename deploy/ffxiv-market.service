@@ -1,0 +1,26 @@
+[Unit]
+Description=FFXIV Market Planner backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ffxiv
+Group=ffxiv
+WorkingDirectory=/opt/ffxiv-market
+EnvironmentFile=/opt/ffxiv-market/.env
+# 1–2 vCPU / 2 ГБ RAM. На 4 ГБ можно поднять Xmx до 1536m.
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -XX:ActiveProcessorCount=2 -jar /opt/ffxiv-market/ffxiv-market.jar
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+
+# Минимальные ограничения.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/ffxiv-market
+
+[Install]
+WantedBy=multi-user.target

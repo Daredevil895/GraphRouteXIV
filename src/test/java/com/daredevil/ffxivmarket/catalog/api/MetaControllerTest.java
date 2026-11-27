@@ -17,7 +17,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.model.Rows;
+import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
+import com.daredevil.ffxivmarket.optimize.RouteCost;
 
 class MetaControllerTest {
 
@@ -30,7 +32,10 @@ class MetaControllerTest {
         when(catalog.latestImport()).thenReturn(Optional.empty());
         when(catalog.findWorlds()).thenReturn(List.of());
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new MetaController(catalog, new PlannerProperties(2, 15000, 40, 250, 20)))
+                .standaloneSetup(new MetaController(
+                        catalog,
+                        new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
+                        new MarketProperties(300, 50_000_000, 500_000_000, 60, 20)))
                 .build();
     }
 
@@ -40,7 +45,21 @@ class MetaControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.limits.maxTargets").value(40))
                 .andExpect(jsonPath("$.limits.maxRecipeItems").value(250))
-                .andExpect(jsonPath("$.limits.maxMoves").value(20));
+                .andExpect(jsonPath("$.limits.maxMoves").value(20))
+                .andExpect(jsonPath("$.limits.maxLotsPerSku").value(60))
+                .andExpect(jsonPath("$.limits.maxRunsPerRecipe").value(999))
+                .andExpect(jsonPath("$.limits.maxVendorQuantity").value(999));
+    }
+
+    @Test
+    void exposesRouteCostMatchingTheSolverFormula() throws Exception {
+        mockMvc.perform(get("/api/v1/meta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routeCost.euWorld").value(RouteCost.EU_WORLD))
+                .andExpect(jsonPath("$.routeCost.materiaWorld").value(RouteCost.MATERIA_WORLD))
+                .andExpect(jsonPath("$.routeCost.euBase").value(RouteCost.EU_BASE))
+                .andExpect(jsonPath("$.routeCost.materiaBase").value(RouteCost.MATERIA_BASE))
+                .andExpect(jsonPath("$.routeCost.bothDiscount").value(RouteCost.BOTH_DISCOUNT));
     }
 
     @Test

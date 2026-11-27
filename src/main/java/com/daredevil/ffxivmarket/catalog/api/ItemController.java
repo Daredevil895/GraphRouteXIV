@@ -31,8 +31,10 @@ public class ItemController {
         if (query.length() < 2) {
             throw new BadRequestException("Query parameter 'q' must contain at least 2 characters");
         }
-        int safeLimit = Math.max(1, Math.min(limit, 100));
-        return catalog.searchItems(query, safeLimit).stream()
+        if (limit < 1 || limit > 100) {
+            throw new BadRequestException("limit must be between 1 and 100");
+        }
+        return catalog.searchItems(query, limit).stream()
                 .map(item -> new Dtos.ItemSummary(
                         item.id(),
                         item.name(),

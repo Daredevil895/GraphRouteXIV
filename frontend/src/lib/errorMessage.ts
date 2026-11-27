@@ -15,7 +15,9 @@ export function describeError(error: AppError, t: TFunction): string {
     case 'itemsUnavailable':
       return t('errors.itemsUnavailableText')
     case 'busy':
-      return t('errors.busy')
+      return error.retryAfterSec
+        ? t('errors.busyRetry', { seconds: error.retryAfterSec })
+        : t('errors.busy')
     case 'prices':
       return t('errors.prices')
     case 'notFound':

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 
@@ -5,6 +6,9 @@ import { QualityBadge } from '../../components/QualityBadge'
 import type { UnavailableItem } from '../../api/types'
 import type { ItemsUnavailableState } from '../../store/planner'
 import styles from './UnavailableDialog.module.css'
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 interface UnavailableDialogProps {
   state: ItemsUnavailableState
@@ -30,10 +34,64 @@ function reasonText(item: UnavailableItem, t: TFunction): string {
 export function UnavailableDialog({ state, onCraft, onClose, onUseNq }: UnavailableDialogProps) {
   const { t } = useTranslation()
   const hasNoHq = state.items.some((item) => item.reason === 'NO_HQ_LISTINGS')
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    restoreFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+    const dialog = dialogRef.current
+    const focusables = (): HTMLElement[] =>
+      dialog
+        ? Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+            (element) => !element.hasAttribute('disabled'),
+          )
+        : []
+
+    // Initial focus on the first action button, as required for a modal.
+    focusables()[0]?.focus()
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+
+      const items = focusables()
+      if (items.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      const inside = active instanceof Node && dialog?.contains(active)
+
+      if (event.shiftKey && (active === first || !inside)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (active === last || !inside)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      restoreFocusRef.current?.focus()
+    }
+  }, [onClose])
 
   return (
     <div className={styles.overlay} role="presentation" onMouseDown={onClose}>
       <div
+        ref={dialogRef}
         className={styles.dialog}
         role="dialog"
         aria-modal="true"

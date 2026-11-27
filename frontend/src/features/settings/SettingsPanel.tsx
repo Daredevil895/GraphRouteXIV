@@ -37,6 +37,7 @@ export function SettingsPanel() {
   const isRefreshing = usePlannerStore((store) => store.isRefreshing)
   const plansCount = usePlannerStore((store) => store.plans.length)
   const pricesAsOf = usePlannerStore((store) => store.pricesAsOf)
+  const marketDataAsOf = usePlannerStore((store) => store.marketDataAsOf)
   const dirty = usePlannerStore((store) => store.dirty)
   const solverProgress = usePlannerStore((store) => store.solverProgress)
   const calculate = usePlannerStore((store) => store.calculate)
@@ -187,7 +188,11 @@ export function SettingsPanel() {
 
           {pricesAsOf ? (
             <div className={styles.prices}>
-              <PriceFreshness pricesAsOf={pricesAsOf} now={now} />
+              <PriceFreshness
+                pricesAsOf={pricesAsOf}
+                marketDataAsOf={marketDataAsOf}
+                now={now}
+              />
               <span className="hint">{t('prices.autoNote')}</span>
             </div>
           ) : null}

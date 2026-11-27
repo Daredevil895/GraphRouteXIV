@@ -106,7 +106,7 @@ describe('buildMip SKU model', () => {
     expect(hqIngredientRow.get(hqRun?.column ?? -1)).toBe(-2)
   })
 
-  it('collapses vendor zones to the cheapest offer per item', () => {
+  it('collapses vendor zones to the cheapest offer per item when vendorPrices is absent', () => {
     const mip = buildMip(
       model({
         vendors: [
@@ -119,6 +119,35 @@ describe('buildMip SKU model', () => {
 
     expect(mip.vendors).toHaveLength(1)
     expect(mip.vendors[0].price).toBe(5)
+  })
+
+  it('uses the round-3 vendorPrices map when the server sends it', () => {
+    const mip = buildMip(
+      model({
+        vendorPrices: { '4': 3 },
+        vendors: [
+          { itemId: 4, price: 10, vendor: null },
+          { itemId: 4, price: 5, vendor: null },
+        ],
+      }),
+      4,
+    )
+
+    expect(mip.vendors).toHaveLength(1)
+    expect(mip.vendors[0]).toMatchObject({ itemId: 4, price: 3 })
+  })
+
+  it('falls back to collapsed vendors for items missing from vendorPrices', () => {
+    const mip = buildMip(
+      model({
+        vendorPrices: { '999': 1 },
+        vendors: [{ itemId: 4, price: 7, vendor: null }],
+      }),
+      4,
+    )
+
+    expect(mip.vendors).toHaveLength(1)
+    expect(mip.vendors[0]).toMatchObject({ itemId: 4, price: 7 })
   })
 
   it('supplies vendor only for the NQ SKU', () => {

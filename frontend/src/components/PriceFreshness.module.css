@@ -19,6 +19,11 @@
   font-weight: 500;
 }
 
+.listings {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
 .fresh {
   border-color: var(--success);
   background: color-mix(in srgb, var(--success) 10%, transparent);

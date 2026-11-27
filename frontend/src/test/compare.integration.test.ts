@@ -3,12 +3,14 @@
 import { describe, expect, it } from 'vitest'
 
 import type {
+  MetaResponse,
   PlanModelResponse,
   PlanOption,
   PlanRequest,
   PlanResponse,
 } from '../api/types'
 import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from '../solver/budget'
+import { resolveLimits } from '../solver/limits'
 import { solvePareto } from '../solver/solve'
 
 /**
@@ -17,6 +19,14 @@ import { solvePareto } from '../solver/solve'
  */
 const enabled = process.env.FFXIV_COMPARE === '1'
 const API = process.env.FFXIV_API ?? 'http://localhost:8080'
+
+async function get<T>(path: string): Promise<T> {
+  const response = await fetch(`${API}${path}`)
+  if (!response.ok) {
+    throw new Error(`${path} -> ${response.status} ${await response.text()}`)
+  }
+  return (await response.json()) as T
+}
 
 async function post<T>(path: string, body: PlanRequest): Promise<T> {
   const response = await fetch(`${API}${path}`, {
@@ -37,6 +47,16 @@ const cases: Array<{ name: string; request: PlanRequest }> = [
       homeWorldId: 39,
       targets: [{ itemId: 5371, quantity: 3 }],
       maxMoves: 4,
+      includeVendors: true,
+    },
+  },
+  {
+    // Round 3: the default budget must cover all K = 0..20 on a small model.
+    name: 'walnut x3, maxMoves 20',
+    request: {
+      homeWorldId: 39,
+      targets: [{ itemId: 5371, quantity: 3 }],
+      maxMoves: 20,
       includeVendors: true,
     },
   },
@@ -219,7 +239,8 @@ describe.skipIf(!enabled)('client MILP vs server CP-SAT', () => {
     it(
       testCase.name,
       async () => {
-        const [model, server] = await Promise.all([
+        const [meta, model, server] = await Promise.all([
+          get<MetaResponse>('/api/v1/meta'),
           post<PlanModelResponse>('/api/v1/plans/model', testCase.request),
           post<PlanResponse>('/api/v1/plans', testCase.request),
         ])
@@ -229,6 +250,8 @@ describe.skipIf(!enabled)('client MILP vs server CP-SAT', () => {
           maxMoves,
           timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
           budgetMs: defaultBudgetMs(maxMoves),
+          // Diagnostics use the same limits/route coefficients as the app.
+          limits: resolveLimits(meta.limits, meta.routeCost),
         })
 
         expectEquivalentPareto(testCase.name, outcome.plans, server.plans)

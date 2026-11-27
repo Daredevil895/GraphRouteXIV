@@ -32,7 +32,7 @@ server:
   port: 8080
   shutdown: graceful
   error:
-    include-message: always
+    include-message: never
 
 management:
   endpoints:
@@ -60,6 +60,8 @@ app:
   planner:
     max-concurrent-solves: 2
     queue-timeout-millis: 15000
+    max-concurrent-models: 4
+    model-queue-timeout-millis: 10000
     max-targets: 40
     max-recipe-items: 250
     max-moves-limit: 20

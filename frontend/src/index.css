@@ -22,6 +22,15 @@
   --on-accent-focus: rgba(217, 164, 65, 0.35);
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
   --scrollbar: #3a4047;
+}
+
+/*
+ * Layout tokens are theme-independent. Keep them in a plain `:root` block:
+ * `:root[data-theme='dark']` has higher specificity than the `@media :root`
+ * presets below, so layout values inside a theme block silently disable the
+ * wide-screen presets in that theme.
+ */
+:root {
   --font-scale: 1;
   --layout-max: 1400px;
   --sidebar-width: 360px;

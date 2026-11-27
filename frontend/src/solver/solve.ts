@@ -7,6 +7,7 @@ import type {
 } from '../api/types'
 import { filterDominated } from '../lib/pareto'
 import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from './budget'
+import { DEFAULT_LIMITS, type SolverLimits } from './limits'
 import { buildMip, skuKey, type BuiltMip } from './model'
 
 export interface SolveProgress {
@@ -19,6 +20,8 @@ export interface SolveOptions {
   maxMoves?: number
   timeLimitSec?: number
   budgetMs?: number
+  /** Round-3 `/meta` limits and route-cost coefficients. */
+  limits?: SolverLimits
   onProgress?: (progress: SolveProgress) => void
   isCancelled?: () => boolean
 }
@@ -72,7 +75,14 @@ function computeRoute(mip: BuiltMip, visitedWorldIds: Set<number>): number {
   const anyEu = eu > 0 ? 1 : 0
   const anyMat = materia > 0 ? 1 : 0
   const both = anyEu === 1 && anyMat === 1 ? 1 : 0
-  return eu + materia + anyEu + 7 * anyMat - both
+  const cost = mip.routeCost
+  return Math.round(
+    cost.euWorld * eu +
+      cost.materiaWorld * materia +
+      cost.euBase * anyEu +
+      cost.materiaBase * anyMat -
+      cost.bothDiscount * both,
+  )
 }
 
 function buildPlan(
@@ -242,7 +252,7 @@ export async function solvePareto(
     highs.setParam('mip_rel_gap', 0)
     highs.setParam('output_flag', false)
 
-    const mip = buildMip(model, maxMoves)
+    const mip = buildMip(model, maxMoves, options.limits ?? DEFAULT_LIMITS)
     const plans: PlanOption[] = []
     let bestCost = Number.POSITIVE_INFINITY
     let truncated = false

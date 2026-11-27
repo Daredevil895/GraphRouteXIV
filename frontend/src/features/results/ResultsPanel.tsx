@@ -6,6 +6,7 @@ import { useNow } from '../../hooks/useNow'
 import { describeError } from '../../lib/errorMessage'
 import { formatDateTime, formatDateTimeSeconds } from '../../lib/format'
 import { getHomeWorlds } from '../../lib/worlds'
+import { FALLBACK_MAX_RUNS_PER_RECIPE } from '../../solver/limits'
 import { usePlannerStore, type AppError } from '../../store/planner'
 import { ParetoList } from './ParetoList'
 import { PlanDetails } from './PlanDetails'
@@ -15,6 +16,7 @@ import styles from './ResultsPanel.module.css'
 interface ErrorNoticeProps {
   error: AppError
   maxMovesLimit: number
+  maxRunsPerRecipe: number
   onRetry: () => void
   onRaiseLimit: (moves: number) => void
   onServer?: () => void
@@ -23,6 +25,7 @@ interface ErrorNoticeProps {
 function ErrorNotice({
   error,
   maxMovesLimit,
+  maxRunsPerRecipe,
   onRetry,
   onRaiseLimit,
   onServer,
@@ -38,6 +41,11 @@ function ErrorNotice({
       <div className={styles.errorBody}>
         <div className={styles.errorTitle}>{t('errors.title')}</div>
         <p className={styles.errorText}>{describeError(error, t)}</p>
+        {error.kind === 'infeasible' ? (
+          <p className={styles.errorHint}>
+            {t('errors.infeasibleRunsHint', { runs: maxRunsPerRecipe })}
+          </p>
+        ) : null}
         {error.detail ? (
           <details className={styles.details}>
             <summary>{t('errors.detail')}</summary>
@@ -80,6 +88,7 @@ export function ResultsPanel() {
   const selectedPlan = usePlannerStore((store) => store.selectedPlan)
   const warnings = usePlannerStore((store) => store.warnings)
   const pricesAsOf = usePlannerStore((store) => store.pricesAsOf)
+  const marketDataAsOf = usePlannerStore((store) => store.marketDataAsOf)
   const computedAt = usePlannerStore((store) => store.computedAt)
   const stale = usePlannerStore((store) => store.stale)
   const solverMode = usePlannerStore((store) => store.solverMode)
@@ -104,6 +113,8 @@ export function ResultsPanel() {
     getHomeWorlds(meta).find((world) => world.id === homeWorldId)?.name ?? null
   const computedAtIso = computedAt ? new Date(computedAt).toISOString() : null
   const maxMovesLimit = meta?.limits?.maxMoves ?? 20
+  const maxRunsPerRecipe =
+    meta?.limits?.maxRunsPerRecipe ?? FALLBACK_MAX_RUNS_PER_RECIPE
   const allWarnings = (solverTruncated ? [t('results.partialSolve'), ...warnings] : warnings)
     .filter(
       (warning) =>
@@ -190,6 +201,7 @@ export function ResultsPanel() {
           <ErrorNotice
             error={error}
             maxMovesLimit={maxMovesLimit}
+            maxRunsPerRecipe={maxRunsPerRecipe}
             onRetry={() => void calculate()}
             onRaiseLimit={(moves) => {
               setMaxMoves(moves)
@@ -235,7 +247,11 @@ export function ResultsPanel() {
               })}
             </span>
           ) : null}
-          <PriceFreshness pricesAsOf={pricesAsOf} now={now} />
+          <PriceFreshness
+            pricesAsOf={pricesAsOf}
+            marketDataAsOf={marketDataAsOf}
+            now={now}
+          />
         </div>
       </header>
 
@@ -252,6 +268,7 @@ export function ResultsPanel() {
         <ErrorNotice
           error={error}
           maxMovesLimit={maxMovesLimit}
+          maxRunsPerRecipe={maxRunsPerRecipe}
           onRetry={() => void calculate()}
           onRaiseLimit={(moves) => {
             setMaxMoves(moves)

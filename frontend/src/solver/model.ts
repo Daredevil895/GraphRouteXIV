@@ -4,6 +4,7 @@ import type {
   PlanModelResponse,
   VendorInfo,
 } from '../api/types'
+import { DEFAULT_LIMITS, type SolverLimits } from './limits'
 
 /**
  * HiGHS treats this as +infinity in row/column bounds.
@@ -61,6 +62,7 @@ export interface MipWorldRef {
 export interface BuiltMip {
   raw: RawModelLike
   routeRow: number
+  routeCost: SolverLimits['routeCost']
   lots: MipLotRef[]
   vendors: MipVendorRef[]
   recipes: MipRecipeRef[]
@@ -80,8 +82,6 @@ interface Row {
   entries: Map<number, number>
 }
 
-const MAX_RUNS = 999
-const MAX_VENDOR_QUANTITY = 999
 const MAX_EU_WORLDS = 15
 const MAX_MATERIA_WORLDS = 5
 
@@ -94,7 +94,146 @@ export function skuFromKey(key: number): MipSku {
   return { key, itemId: Math.floor(key / 2), hq: key % 2 === 1 }
 }
 
-export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
+/**
+ * Defensive cap mirroring the server's `LotFilter`: keep the cheapest lot per
+ * world first, then fill the rest with the cheapest lots. The server already
+ * trims to 60 per SKU, so this only matters for old/foreign models.
+ */
+function capLots(lots: PlanModelLot[], maxPerSku: number): PlanModelLot[] {
+  const bySku = new Map<number, PlanModelLot[]>()
+  for (const lot of lots) {
+    const key = skuKey(lot.itemId, lot.hq)
+    const group = bySku.get(key)
+    if (group) {
+      group.push(lot)
+    } else {
+      bySku.set(key, [lot])
+    }
+  }
+
+  const result: PlanModelLot[] = []
+  for (const group of bySku.values()) {
+    if (group.length <= maxPerSku) {
+      result.push(...group)
+      continue
+    }
+
+    const byWorld = new Map<number, PlanModelLot[]>()
+    for (const lot of group) {
+      const worldLots = byWorld.get(lot.worldId)
+      if (worldLots) {
+        worldLots.push(lot)
+      } else {
+        byWorld.set(lot.worldId, [lot])
+      }
+    }
+
+    const cheapestFirst = (left: PlanModelLot, right: PlanModelLot) =>
+      left.pricePerUnit - right.pricePerUnit || left.quantity - right.quantity
+
+    const chosen: PlanModelLot[] = []
+    const seen = new Set<PlanModelLot>()
+    for (const worldLots of byWorld.values()) {
+      if (chosen.length >= maxPerSku) {
+        break
+      }
+      const cheapest = [...worldLots].sort(cheapestFirst)[0]
+      if (cheapest && !seen.has(cheapest)) {
+        chosen.push(cheapest)
+        seen.add(cheapest)
+      }
+    }
+    const rest = [...group].sort(cheapestFirst)
+    for (const lot of rest) {
+      if (chosen.length >= maxPerSku) {
+        break
+      }
+      if (!seen.has(lot)) {
+        chosen.push(lot)
+        seen.add(lot)
+      }
+    }
+    result.push(...chosen)
+  }
+
+  return result
+}
+
+interface VendorOffer {
+  price: number
+  vendor: VendorInfo | null
+}
+
+/** Parse the round-3 `vendorPrices` map, ignoring invalid entries. */
+function parseVendorPrices(
+  vendorPrices: Record<string, number> | null | undefined,
+): Map<number, number> {
+  const parsed = new Map<number, number>()
+  for (const [key, value] of Object.entries(vendorPrices ?? {})) {
+    const itemId = Number(key)
+    if (
+      Number.isFinite(itemId) &&
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= 0
+    ) {
+      parsed.set(itemId, value)
+    }
+  }
+  return parsed
+}
+
+/**
+ * Round 3 sends `vendorPrices` (itemId -> cheapest NQ price); older servers
+ * only send the per-zone `vendors` list that has to be collapsed by hand.
+ */
+function resolveVendorOffers(
+  model: PlanModelResponse,
+  activeItems: Set<number>,
+): Map<number, VendorOffer> {
+  const cheapestVendor = new Map<number, VendorOffer>()
+  for (const vendor of model.vendors) {
+    if (!activeItems.has(vendor.itemId)) {
+      continue
+    }
+    const current = cheapestVendor.get(vendor.itemId)
+    if (!current || vendor.price < current.price) {
+      cheapestVendor.set(vendor.itemId, { price: vendor.price, vendor: vendor.vendor })
+    }
+  }
+
+  const prices = parseVendorPrices(model.vendorPrices)
+  if (prices.size === 0) {
+    return cheapestVendor
+  }
+
+  const offers = new Map<number, VendorOffer>()
+  for (const itemId of activeItems) {
+    const price = prices.get(itemId)
+    if (price === undefined) {
+      const fallback = cheapestVendor.get(itemId)
+      if (fallback) {
+        offers.set(itemId, fallback)
+      }
+      continue
+    }
+    const location = cheapestVendor.get(itemId)
+    offers.set(itemId, {
+      price,
+      // Prefer the vendor whose listed price matches the map so the purchase
+      // shows the right NPC/zone; otherwise keep the cheapest known location.
+      vendor:
+        location && location.price === price ? location.vendor : (location?.vendor ?? null),
+    })
+  }
+  return offers
+}
+
+export function buildMip(
+  model: PlanModelResponse,
+  maxMoves: number,
+  limits: SolverLimits = DEFAULT_LIMITS,
+): BuiltMip {
   const homeWorldId = model.homeWorldId
   const itemNames = new Map(model.items.map((item) => [item.itemId, item.name]))
   const worldNames = new Map(model.worlds.map((world) => [world.id, world.name]))
@@ -134,28 +273,22 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
     }
   }
 
-  const lots = model.lots.filter((lot) => activeItems.has(lot.itemId))
+  const lots = capLots(
+    model.lots.filter((lot) => activeItems.has(lot.itemId)),
+    limits.maxLotsPerSku,
+  )
 
-  // The server exposes every zone where an item is sold but supplies it from
-  // the single cheapest offer. Collapse to one vendor column per item.
-  const cheapestVendor = new Map<number, { price: number; vendor: VendorInfo | null }>()
-  for (const vendor of model.vendors) {
-    if (!activeItems.has(vendor.itemId)) {
-      continue
-    }
-    const current = cheapestVendor.get(vendor.itemId)
-    if (!current || vendor.price < current.price) {
-      cheapestVendor.set(vendor.itemId, { price: vendor.price, vendor: vendor.vendor })
-    }
-  }
+  // Either the round-3 `vendorPrices` map or the per-zone list collapsed to
+  // the cheapest offer per item. One vendor column per item in both cases.
+  const vendorOffers = resolveVendorOffers(model, activeItems)
 
   // Columns: x(lots), v(vendors), uNq/uHq(recipes), y(worlds), anyEu, anyMat, both.
   const lotRefs: MipLotRef[] = lots.map((lot, index) => ({ column: index, lot }))
   let nextColumn = lotRefs.length
 
   const vendorRefs: MipVendorRef[] = []
-  for (const itemId of [...cheapestVendor.keys()].sort((left, right) => left - right)) {
-    const offer = cheapestVendor.get(itemId)
+  for (const itemId of [...vendorOffers.keys()].sort((left, right) => left - right)) {
+    const offer = vendorOffers.get(itemId)
     if (!offer) {
       continue
     }
@@ -226,13 +359,13 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
   for (const ref of vendorRefs) {
     colCost[ref.column] = ref.price
     colLower[ref.column] = 0
-    colUpper[ref.column] = MAX_VENDOR_QUANTITY
+    colUpper[ref.column] = limits.maxVendorQuantity
     integrality[ref.column] = 1
   }
   for (const ref of recipeRefs) {
     colCost[ref.column] = 0
     colLower[ref.column] = 0
-    colUpper[ref.column] = MAX_RUNS
+    colUpper[ref.column] = limits.maxRunsPerRecipe
     integrality[ref.column] = 1
   }
   for (const ref of worldRefs) {
@@ -365,16 +498,20 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
     rows.push({ lower: -HIGHS_INF, upper: 1, entries })
   }
 
-  // route = m + k + anyEu + 7*anyMat - both <= K
+  // route = euWorld*m + materiaWorld*k + euBase*anyEu
+  //       + materiaBase*anyMat - bothDiscount*both <= K
   const routeRow = rows.length
   {
     const entries = new Map<number, number>()
     for (const world of worldRefs) {
-      entries.set(world.column, 1)
+      entries.set(
+        world.column,
+        world.isMateria ? limits.routeCost.materiaWorld : limits.routeCost.euWorld,
+      )
     }
-    entries.set(anyEuColumn, 1)
-    entries.set(anyMatColumn, 7)
-    entries.set(bothColumn, -1)
+    entries.set(anyEuColumn, limits.routeCost.euBase)
+    entries.set(anyMatColumn, limits.routeCost.materiaBase)
+    entries.set(bothColumn, -limits.routeCost.bothDiscount)
     rows.push({ lower: -HIGHS_INF, upper: maxMoves, entries })
   }
 
@@ -416,6 +553,7 @@ export function buildMip(model: PlanModelResponse, maxMoves: number): BuiltMip {
       integrality,
     },
     routeRow,
+    routeCost: limits.routeCost,
     lots: lotRefs,
     vendors: vendorRefs,
     recipes: recipeRefs,

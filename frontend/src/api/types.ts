@@ -15,12 +15,32 @@ export interface MetaLimits {
   maxTargets: number
   maxRecipeItems: number
   maxMoves: number
+  /** Added in round 3; older servers omit it. */
+  maxLotsPerSku?: number
+  /** Added in round 3; older servers omit it. */
+  maxRunsPerRecipe?: number
+  /** Added in round 3; older servers omit it. */
+  maxVendorQuantity?: number
+}
+
+/**
+ * Route-cost coefficients from `/meta` (round 3). `route = euWorld * m +
+ * materiaWorld * k + euBase * anyEu + materiaBase * anyMat - bothDiscount * both`.
+ */
+export interface RouteCost {
+  euWorld: number
+  materiaWorld: number
+  euBase: number
+  materiaBase: number
+  bothDiscount: number
 }
 
 export interface MetaResponse {
   patch: string | null
   importedAt: string | null
   limits?: MetaLimits
+  /** Added in round 3; older servers omit it. */
+  routeCost?: RouteCost
   dataCenters: DataCenter[]
 }
 
@@ -168,6 +188,8 @@ export interface PlanOption {
 
 export interface PlanResponse {
   pricesAsOf: string
+  /** Newest `lastUploadTime` among the requested items (round 3, nullable). */
+  marketDataAsOf?: string | null
   craftStrategy?: CraftStrategy
   /** Echoed by contract v2 (older servers omit it). */
   homeWorldId?: number
@@ -233,6 +255,8 @@ export interface PlanModelVendor {
 
 export interface PlanModelResponse {
   pricesAsOf: string
+  /** Newest `lastUploadTime` among the requested items (round 3, nullable). */
+  marketDataAsOf?: string | null
   craftStrategy?: CraftStrategy
   homeWorldId: number
   maxMoves: number
@@ -243,5 +267,10 @@ export interface PlanModelResponse {
   recipes: PlanModelRecipe[]
   lots: PlanModelLot[]
   vendors: PlanModelVendor[]
+  /**
+   * Round 3: `itemId -> cheapest NQ vendor price`. String keys are JSON object
+   * keys. When absent, the client collapses `vendors` to the minimum itself.
+   */
+  vendorPrices?: Record<string, number> | null
   warnings: string[]
 }

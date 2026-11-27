@@ -32,8 +32,6 @@ public class CpSatPlanner {
         Loader.loadNativeLibraries();
     }
 
-    private static final int MAX_RUNS = 999;
-    private static final int MAX_VENDOR_QUANTITY = 999;
     private static final int MAX_ROUTE = 64;
 
     public List<PlanModels.PlannerOption> solve(PlanModels.PlannerInput input) {
@@ -57,9 +55,9 @@ public class CpSatPlanner {
         Map<Integer, IntVar> runsHq = new LinkedHashMap<>();
         for (PlanModels.RecipeDef recipe : recipes) {
             recipeById.put(recipe.id(), recipe);
-            runsNq.put(recipe.id(), model.newIntVar(0, MAX_RUNS, "un" + recipe.id()));
+            runsNq.put(recipe.id(), model.newIntVar(0, PlanLimits.MAX_RUNS_PER_RECIPE, "un" + recipe.id()));
             runsHq.put(recipe.id(), model.newIntVar(
-                    0, recipe.canHq() ? MAX_RUNS : 0, "uh" + recipe.id()));
+                    0, recipe.canHq() ? PlanLimits.MAX_RUNS_PER_RECIPE : 0, "uh" + recipe.id()));
         }
 
         List<PlanModels.Lot> lots = input.lots();
@@ -81,7 +79,7 @@ public class CpSatPlanner {
         Map<Integer, IntVar> vendors = new LinkedHashMap<>();
         for (Map.Entry<Integer, Long> entry : input.vendorPrices().entrySet()) {
             if (!input.craftOnly().contains(entry.getKey())) {
-                vendors.put(entry.getKey(), model.newIntVar(0, MAX_VENDOR_QUANTITY, "v" + entry.getKey()));
+                vendors.put(entry.getKey(), model.newIntVar(0, PlanLimits.MAX_VENDOR_QUANTITY, "v" + entry.getKey()));
             }
         }
 
@@ -154,11 +152,24 @@ public class CpSatPlanner {
         IntVar route = model.newIntVar(0, MAX_ROUTE, "route");
         model.addEquality(route, 0)
                 .onlyEnforceIf(new Literal[]{anyEu.not(), anyMateria.not()});
-        model.addEquality(LinearExpr.newBuilder().add(route).addTerm(eu, -1).add(-1).build(), 0)
+        model.addEquality(LinearExpr.newBuilder()
+                        .add(route)
+                        .addTerm(eu, -RouteCost.EU_WORLD)
+                        .add(-RouteCost.EU_BASE)
+                        .build(), 0)
                 .onlyEnforceIf(new Literal[]{anyEu, anyMateria.not()});
-        model.addEquality(LinearExpr.newBuilder().add(route).addTerm(materia, -1).add(-7).build(), 0)
+        model.addEquality(LinearExpr.newBuilder()
+                        .add(route)
+                        .addTerm(materia, -RouteCost.MATERIA_WORLD)
+                        .add(-RouteCost.MATERIA_BASE)
+                        .build(), 0)
                 .onlyEnforceIf(new Literal[]{anyEu.not(), anyMateria});
-        model.addEquality(LinearExpr.newBuilder().add(route).addTerm(eu, -1).addTerm(materia, -1).add(-7).build(), 0)
+        model.addEquality(LinearExpr.newBuilder()
+                        .add(route)
+                        .addTerm(eu, -RouteCost.EU_WORLD)
+                        .addTerm(materia, -RouteCost.MATERIA_WORLD)
+                        .add(-(RouteCost.EU_BASE + RouteCost.MATERIA_BASE - RouteCost.BOTH_DISCOUNT))
+                        .build(), 0)
                 .onlyEnforceIf(new Literal[]{anyEu, anyMateria});
         model.addLessOrEqual(route, moveLimit);
 

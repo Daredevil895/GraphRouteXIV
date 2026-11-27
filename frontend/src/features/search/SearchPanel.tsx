@@ -91,6 +91,14 @@ export function SearchPanel() {
           <p className={styles.status}>{t('search.noResults')}</p>
         ) : null}
 
+        <span className="srOnly" role="status" aria-live="polite" aria-atomic="true">
+          {done
+            ? shown.length > 0
+              ? t('search.resultsCount', { count: shown.length })
+              : t('search.noResults')
+            : null}
+        </span>
+
         {shown.length > 0 ? (
           <ul className={styles.results}>
             {shown.map((item) => {

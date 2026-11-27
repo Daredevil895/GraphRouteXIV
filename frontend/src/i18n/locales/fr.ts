@@ -2,6 +2,7 @@ export default {
   app: {
     name: 'FFXIV Market Planner',
     tagline: "Plan d'achat pour l'artisanat",
+    skipToContent: 'Aller au contenu principal',
   },
   header: {
     themeDark: 'Passer au thème sombre',
@@ -14,6 +15,8 @@ export default {
     placeholder: 'Rechercher par nom anglais',
     hint: 'Saisissez au moins 2 caractères.',
     noResults: 'Aucun résultat.',
+    resultsCount_one: '{{count}} résultat',
+    resultsCount_other: '{{count}} résultats',
     marketable: 'Commercialisable',
     notMarketable: 'Non commercialisable',
     notMarketableHint: "Cet objet ne peut pas être vendu ni acheté sur le marché.",
@@ -68,6 +71,8 @@ export default {
   prices: {
     asOf: 'Prix au {{time}}',
     badge: 'Prix {{time}}',
+    receivedAt: 'Prix reçus {{time}}',
+    listingsAsOf: 'annonces au {{time}}',
     justNow: "à l'instant",
     minutesAgo_one: 'il y a {{count}} minute',
     minutesAgo_other: 'il y a {{count}} minutes',
@@ -137,8 +142,11 @@ export default {
     badRequest: "Requête refusée. Vérifiez les objectifs et le monde d'attache.",
     notFound: 'Objet ou monde introuvable.',
     infeasible: 'Impossible avec {{moves}} déplacements. Augmentez la limite.',
+    infeasibleRunsHint:
+      'De grandes quantités peuvent atteindre la limite de {{runs}} lancements de recette par objet.',
     infeasibleAction: 'Passer la limite à {{moves}}',
     busy: 'Serveur occupé. Réessayez dans quelques secondes.',
+    busyRetry: 'Serveur occupé. Réessayez dans {{seconds}} s.',
     prices: 'Prix temporairement indisponibles.',
     server: 'Erreur serveur. Réessayez plus tard.',
     network: "Serveur injoignable. Vérifiez que l'API est lancée.",

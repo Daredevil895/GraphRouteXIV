@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next'
 import type { CraftStep, Leftover, PlanOption, Purchase } from '../../api/types'
 import { ItemIcon } from '../../components/ItemIcon'
 import { QualityBadge } from '../../components/QualityBadge'
+import { indexCrafts, pickCraft as pickCraftFromIndex } from '../../lib/craft'
 import { formatGil, formatNumber } from '../../lib/format'
 import { purchaseLocation } from '../../lib/vendor'
-import { skuKey } from '../../solver/model'
 import type { Target } from '../../store/planner'
 import styles from './CraftTree.module.css'
 
@@ -34,13 +34,12 @@ interface TreeNode {
 
 interface TreeContext {
   plan: PlanOption
-  craftsBySku: Map<number, CraftStep>
-  craftsByItem: Map<number, CraftStep>
+  crafts: ReturnType<typeof indexCrafts>
   qualityOverrides: Record<number, 'NQ' | 'HQ'>
 }
 
 function pickCraft(context: TreeContext, itemId: number, hq: boolean): CraftStep | undefined {
-  return context.craftsBySku.get(skuKey(itemId, hq)) ?? context.craftsByItem.get(itemId)
+  return pickCraftFromIndex(context.crafts, itemId, hq)
 }
 
 function purchasesFor(
@@ -216,15 +215,8 @@ export function CraftTree({ plan, targets, icons, qualityOverrides }: CraftTreeP
   const roots = useMemo(() => {
     const context: TreeContext = {
       plan,
-      craftsBySku: new Map(),
-      craftsByItem: new Map(),
+      crafts: indexCrafts(plan.crafts),
       qualityOverrides,
-    }
-    for (const craft of plan.crafts) {
-      context.craftsBySku.set(skuKey(craft.itemId, craft.hq), craft)
-      if (!context.craftsByItem.has(craft.itemId)) {
-        context.craftsByItem.set(craft.itemId, craft)
-      }
     }
 
     return targets.map((target, index) =>

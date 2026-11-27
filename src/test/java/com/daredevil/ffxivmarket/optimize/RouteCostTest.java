@@ -25,4 +25,18 @@ class RouteCostTest {
         assertThat(RouteCost.of(1, 1)).isEqualTo(9);
         assertThat(RouteCost.of(2, 1)).isEqualTo(10);
     }
+
+    @Test
+    void formulaMatchesTheConstantsExposedInMeta() {
+        for (int eu = 0; eu <= 5; eu++) {
+            for (int materia = 0; materia <= 5; materia++) {
+                int expected = RouteCost.EU_WORLD * eu
+                        + RouteCost.MATERIA_WORLD * materia
+                        + (eu > 0 ? RouteCost.EU_BASE : 0)
+                        + (materia > 0 ? RouteCost.MATERIA_BASE : 0)
+                        - (eu > 0 && materia > 0 ? RouteCost.BOTH_DISCOUNT : 0);
+                assertThat(RouteCost.of(eu, materia)).isEqualTo(expected);
+            }
+        }
+    }
 }
