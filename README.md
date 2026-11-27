@@ -58,9 +58,9 @@ indivisible, so the planner may deliberately overbuy a cheap stack.
 
 ## Status
 
-M4 — JPA catalog, 5-minute price cache with manual refresh, lot filters, metrics
-(`/actuator/prometheus`), planner semaphore, Universalis chunking, client model API
-(`POST /api/v1/plans/model`) and a frontend spec in `docs/frontend-spec.md`.
+M5.1 — limits in `/meta` (40 targets, 250 recipe items, 20 moves), flat craft tree
+(`recipeId` + `ingredients` in every craft), CORS for the Vite dev server.
+Next: craft strategies + buy fallback, vendor zones/names, HQ/NQ with overrides.
 
 ## Tuning for a 2-vCPU VPS
 

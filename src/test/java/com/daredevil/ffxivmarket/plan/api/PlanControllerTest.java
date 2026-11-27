@@ -1,0 +1,65 @@
+package com.daredevil.ffxivmarket.plan.api;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import com.daredevil.ffxivmarket.plan.PlanService;
+import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
+
+class PlanControllerTest {
+
+    private PlanService planService;
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        planService = mock(PlanService.class);
+        mockMvc = MockMvcBuilders.standaloneSetup(new PlanController(planService)).build();
+    }
+
+    @Test
+    void craftsContainRecipeAndIngredients() throws Exception {
+        PlanDtos.PlanOption option = new PlanDtos.PlanOption(
+                2,
+                1434,
+                List.of(),
+                List.of(new PlanDtos.CraftStep(
+                        5371,
+                        "Walnut Lumber",
+                        1056,
+                        3,
+                        1,
+                        3,
+                        List.of(new PlanDtos.CraftIngredient(5388, "Walnut Log", 9)))),
+                List.of(),
+                List.of("Omega", "Phoenix"));
+        when(planService.plan(any())).thenReturn(new PlanDtos.PlanResponse(
+                Instant.parse("2026-11-27T00:00:00Z"),
+                List.of(option),
+                List.of()));
+
+        mockMvc.perform(post("/api/v1/plans")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"homeWorldId":39,"targets":[{"itemId":5371,"quantity":3}],"maxMoves":4}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.plans[0].crafts[0].recipeId").value(1056))
+                .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemId").value(5388))
+                .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemName").value("Walnut Log"))
+                .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].amount").value(9));
+    }
+}

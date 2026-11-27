@@ -72,7 +72,15 @@ public final class Dtos {
     public record MetaResponse(
             String patch,
             Instant importedAt,
+            Limits limits,
             List<DataCenterView> dataCenters
+    ) {
+    }
+
+    public record Limits(
+            int maxTargets,
+            int maxRecipeItems,
+            int maxMoves
     ) {
     }
 }

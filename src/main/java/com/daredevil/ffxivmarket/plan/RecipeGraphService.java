@@ -15,18 +15,21 @@ import org.springframework.transaction.annotation.Transactional;
 import com.daredevil.ffxivmarket.catalog.repo.RecipeIngredientRepository;
 import com.daredevil.ffxivmarket.catalog.repo.RecipeRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
+import com.daredevil.ffxivmarket.config.PlannerProperties;
 
 @Service
 public class RecipeGraphService {
 
-    private static final int MAX_ITEMS = 250;
-
     private final RecipeRepository recipes;
     private final RecipeIngredientRepository ingredients;
+    private final int maxRecipeItems;
 
-    public RecipeGraphService(RecipeRepository recipes, RecipeIngredientRepository ingredients) {
+    public RecipeGraphService(RecipeRepository recipes,
+                              RecipeIngredientRepository ingredients,
+                              PlannerProperties plannerProperties) {
         this.recipes = recipes;
         this.ingredients = ingredients;
+        this.maxRecipeItems = plannerProperties.maxRecipeItems();
     }
 
     @Transactional(readOnly = true)
@@ -41,8 +44,8 @@ public class RecipeGraphService {
             if (!visited.add(itemId)) {
                 continue;
             }
-            if (visited.size() > MAX_ITEMS) {
-                throw new BadRequestException("Recipe tree is too large (more than " + MAX_ITEMS + " items)");
+            if (visited.size() > maxRecipeItems) {
+                throw new BadRequestException("Recipe tree is too large (more than " + maxRecipeItems + " items)");
             }
             if (buyOnly.contains(itemId)) {
                 continue;

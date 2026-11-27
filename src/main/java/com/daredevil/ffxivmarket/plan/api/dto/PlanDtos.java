@@ -33,12 +33,21 @@ public final class PlanDtos {
     ) {
     }
 
+    public record CraftIngredient(
+            int itemId,
+            String itemName,
+            int amount
+    ) {
+    }
+
     public record CraftStep(
             int itemId,
             String itemName,
+            int recipeId,
             int runs,
             int yield,
-            int produced
+            int produced,
+            List<CraftIngredient> ingredients
     ) {
     }
 

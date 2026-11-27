@@ -50,6 +50,8 @@ public class PlanService {
     private final Timer planTimer;
     private final java.util.concurrent.Semaphore solvePermits;
     private final long queueTimeoutMillis;
+    private final PlannerProperties plannerProperties;
+    private final io.micrometer.core.instrument.DistributionSummary treeSize;
 
     public PlanService(CatalogService catalog,
                        RecipeGraphService graphService,
@@ -67,8 +69,13 @@ public class PlanService {
         this.vendorOffers = vendorOffers;
         this.planner = planner;
         this.marketProperties = marketProperties;
+        this.plannerProperties = plannerProperties;
         this.planTimer = Timer.builder("plan.total")
                 .description("Time spent building and solving a plan")
+                .register(meterRegistry);
+        this.treeSize = io.micrometer.core.instrument.DistributionSummary
+                .builder("plan.recipe.items")
+                .description("Number of unique items in the recipe graph")
                 .register(meterRegistry);
         this.solvePermits = new java.util.concurrent.Semaphore(
                 Math.max(1, plannerProperties.maxConcurrentSolves()), true);
@@ -186,7 +193,9 @@ public class PlanService {
         for (PlanDtos.Target target : request.targets()) {
             targets.merge(target.itemId(), target.quantity(), Integer::sum);
         }
-        int maxMoves = request.maxMoves() == null ? 8 : Math.max(0, Math.min(request.maxMoves(), 20));
+        int maxMoves = request.maxMoves() == null
+                ? 8
+                : Math.max(0, Math.min(request.maxMoves(), plannerProperties.maxMovesLimit()));
         boolean includeVendors = request.includeVendors() == null || request.includeVendors();
         boolean refresh = Boolean.TRUE.equals(request.refresh());
 
@@ -224,6 +233,7 @@ public class PlanService {
         }
 
         PlanModels.RecipeGraph graph = graphService.build(targets, buyOnly);
+        treeSize.record(graph.itemIds().size());
         Map<Integer, String> itemNames = itemRepository.findAllById(graph.itemIds()).stream()
                 .collect(toMap(ItemEntity::getId, ItemEntity::getName));
 
@@ -331,9 +341,16 @@ public class PlanService {
                     return new PlanDtos.CraftStep(
                             recipe.resultItemId(),
                             name(itemNames, recipe.resultItemId()),
+                            recipe.id(),
                             entry.getValue(),
                             recipe.yield(),
-                            entry.getValue() * recipe.yield());
+                            entry.getValue() * recipe.yield(),
+                            recipe.ingredients().stream()
+                                    .map(ingredient -> new PlanDtos.CraftIngredient(
+                                            ingredient.itemId(),
+                                            name(itemNames, ingredient.itemId()),
+                                            ingredient.amount()))
+                                    .toList());
                 })
                 .sorted(Comparator.comparing(PlanDtos.CraftStep::itemName))
                 .toList();
@@ -366,7 +383,7 @@ public class PlanService {
         return names.getOrDefault(itemId, "Item " + itemId);
     }
 
-    private static void validate(PlanDtos.PlanRequest request) {
+    private void validate(PlanDtos.PlanRequest request) {
         if (request == null) {
             throw new BadRequestException("Request body is required");
         }
@@ -375,6 +392,9 @@ public class PlanService {
         }
         if (request.targets() == null || request.targets().isEmpty()) {
             throw new BadRequestException("targets must contain at least one item");
+        }
+        if (request.targets().size() > plannerProperties.maxTargets()) {
+            throw new BadRequestException("At most " + plannerProperties.maxTargets() + " targets are allowed");
         }
         for (PlanDtos.Target target : request.targets()) {
             if (target == null || target.itemId() <= 0) {

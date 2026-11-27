@@ -12,15 +12,18 @@ import org.springframework.web.bind.annotation.RestController;
 import com.daredevil.ffxivmarket.catalog.CatalogService;
 import com.daredevil.ffxivmarket.catalog.api.dto.Dtos;
 import com.daredevil.ffxivmarket.catalog.model.Rows;
+import com.daredevil.ffxivmarket.config.PlannerProperties;
 
 @RestController
 @RequestMapping("/api/v1/meta")
 public class MetaController {
 
     private final CatalogService catalog;
+    private final PlannerProperties plannerProperties;
 
-    public MetaController(CatalogService catalog) {
+    public MetaController(CatalogService catalog, PlannerProperties plannerProperties) {
         this.catalog = catalog;
+        this.plannerProperties = plannerProperties;
     }
 
     @GetMapping
@@ -50,6 +53,10 @@ public class MetaController {
         return new Dtos.MetaResponse(
                 importRun == null ? null : importRun.patch(),
                 importRun == null ? null : importRun.finishedAt(),
+                new Dtos.Limits(
+                        plannerProperties.maxTargets(),
+                        plannerProperties.maxRecipeItems(),
+                        plannerProperties.maxMovesLimit()),
                 dataCenters);
     }
 }
