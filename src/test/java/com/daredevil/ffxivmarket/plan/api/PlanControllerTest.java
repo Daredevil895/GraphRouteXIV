@@ -45,6 +45,7 @@ class PlanControllerTest {
                         5371,
                         "Walnut Lumber",
                         1056,
+                        false,
                         3,
                         1,
                         3,
@@ -64,6 +65,7 @@ class PlanControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plans[0].crafts[0].recipeId").value(1056))
+                .andExpect(jsonPath("$.plans[0].crafts[0].hq").value(false))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemId").value(5388))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemName").value("Walnut Log"))
                 .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].amount").value(9));
@@ -72,7 +74,7 @@ class PlanControllerTest {
     @Test
     void unavailableItemsAreStructuredForTheFrontend() throws Exception {
         when(planService.plan(any())).thenThrow(new ItemsUnavailableException(
-                List.of(new UnavailableItem(200, "Missing Ingredient", "NO_MARKET_OR_VENDOR")),
+                List.of(new UnavailableItem(200, "Missing Ingredient", "NO_MARKET_OR_VENDOR", false)),
                 true));
 
         mockMvc.perform(post("/api/v1/plans")

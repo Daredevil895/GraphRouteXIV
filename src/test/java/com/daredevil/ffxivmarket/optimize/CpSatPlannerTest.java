@@ -9,6 +9,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.daredevil.ffxivmarket.plan.PlanModels;
+import com.daredevil.ffxivmarket.plan.Sku;
 
 class CpSatPlannerTest {
 
@@ -16,10 +17,10 @@ class CpSatPlannerTest {
 
     @Test
     void picksCheapestLotsAcrossWorlds() {
-        PlanModels.PlannerInput input = input(5, List.of(
-                new PlanModels.Lot(1, 10, 100, 2),
-                new PlanModels.Lot(1, 10, 120, 4),
-                new PlanModels.Lot(1, 11, 90, 3)), 3);
+        PlanModels.PlannerInput input = input(Map.of(Sku.nq(1), 5), List.of(
+                new PlanModels.Lot(Sku.nq(1), 10, 100, 2),
+                new PlanModels.Lot(Sku.nq(1), 10, 120, 4),
+                new PlanModels.Lot(Sku.nq(1), 11, 90, 3)), 3);
 
         List<PlanModels.PlannerOption> options = planner.solve(input);
 
@@ -32,9 +33,9 @@ class CpSatPlannerTest {
 
     @Test
     void overbuysWhenOneBigLotIsCheaper() {
-        PlanModels.PlannerInput input = input(1, List.of(
-                new PlanModels.Lot(1, 10, 5, 10),
-                new PlanModels.Lot(1, 11, 100, 1)), 2);
+        PlanModels.PlannerInput input = input(Map.of(Sku.nq(1), 1), List.of(
+                new PlanModels.Lot(Sku.nq(1), 10, 5, 10),
+                new PlanModels.Lot(Sku.nq(1), 11, 100, 1)), 2);
 
         List<PlanModels.PlannerOption> options = planner.solve(input);
 
@@ -42,15 +43,30 @@ class CpSatPlannerTest {
         PlanModels.PlannerOption best = options.getFirst();
         assertThat(best.totalCost()).isEqualTo(50);
         assertThat(best.moves()).isZero();
-        assertThat(best.leftovers()).containsEntry(1, 9);
+        assertThat(best.leftovers()).containsEntry(Sku.nq(1), 9);
     }
 
-    private static PlanModels.PlannerInput input(int demand, List<PlanModels.Lot> lots, int maxMoves) {
+    @Test
+    void hqDemandUsesOnlyHqLots() {
+        PlanModels.PlannerInput input = input(Map.of(Sku.of(1, true), 1), List.of(
+                new PlanModels.Lot(Sku.nq(1), 10, 10, 10),
+                new PlanModels.Lot(Sku.of(1, true), 11, 100, 1)), 2);
+
+        PlanModels.PlannerOption best = planner.solve(input).getLast();
+
+        assertThat(best.totalCost()).isEqualTo(100);
+        assertThat(best.lots()).singleElement()
+                .satisfies(selected -> assertThat(selected.lot().sku()).isEqualTo(Sku.of(1, true)));
+    }
+
+    private static PlanModels.PlannerInput input(Map<Sku, Integer> demand,
+                                                 List<PlanModels.Lot> lots,
+                                                 int maxMoves) {
         PlanModels.RecipeGraph graph = new PlanModels.RecipeGraph(
                 Set.of(1),
                 Map.of(),
                 List.of(),
-                Map.of(1, demand));
+                Map.of(1, demand.values().stream().mapToInt(Integer::intValue).sum()));
         return new PlanModels.PlannerInput(
                 graph,
                 lots,
@@ -58,6 +74,8 @@ class CpSatPlannerTest {
                 Set.of(),
                 Set.of(),
                 10,
-                maxMoves);
+                maxMoves,
+                demand,
+                Map.of());
     }
 }

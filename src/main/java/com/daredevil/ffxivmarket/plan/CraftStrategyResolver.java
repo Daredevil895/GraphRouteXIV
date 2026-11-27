@@ -24,53 +24,55 @@ public final class CraftStrategyResolver {
 
     public static Result resolve(
             CraftStrategy strategy,
-            Set<Integer> targets,
+            Map<Sku, Integer> demand,
             List<PlanModels.RecipeDef> recipes,
             Map<Integer, List<PlanModels.RecipeDef>> recipesByResult,
             Set<Integer> buyOnly,
             Set<Integer> craftOnlyLocks,
-            Set<Integer> purchasableItems,
+            Set<Sku> purchasableSkus,
+            Map<Integer, Boolean> ingredientQuality,
             Map<Integer, String> itemNames,
             boolean allowFallback) {
 
+        Set<Integer> targetItems = demand.keySet().stream()
+                .map(Sku::itemId)
+                .collect(Collectors.toSet());
         Set<Integer> craftOnly = new HashSet<>(craftOnlyLocks);
-        Set<Integer> purchasable = new HashSet<>(purchasableItems);
-        purchasable.removeAll(craftOnly);
+        Set<Sku> purchasable = new HashSet<>(purchasableSkus);
+        purchasable.removeIf(sku -> craftOnly.contains(sku.itemId()));
 
-        Set<Integer> allowed = new HashSet<>();
-        for (PlanModels.RecipeDef recipe : recipes) {
-            if (!buyOnly.contains(recipe.resultItemId())) {
-                allowed.add(recipe.id());
-            }
-        }
+        Set<Integer> allowed = recipes.stream()
+                .filter(recipe -> !buyOnly.contains(recipe.resultItemId()))
+                .map(PlanModels.RecipeDef::id)
+                .collect(Collectors.toSet());
 
         if (strategy == CraftStrategy.TARGET_ONLY) {
             Set<Integer> targetRecipeIds = recipes.stream()
-                    .filter(recipe -> targets.contains(recipe.resultItemId()))
+                    .filter(recipe -> targetItems.contains(recipe.resultItemId()))
                     .map(PlanModels.RecipeDef::id)
                     .collect(Collectors.toSet());
             allowed.retainAll(targetRecipeIds);
-            for (Integer target : targets) {
+            for (Integer target : targetItems) {
                 if (recipesByResult.containsKey(target) && !buyOnly.contains(target)) {
                     craftOnly.add(target);
                 }
             }
-            purchasable.removeAll(craftOnly);
+            purchasable.removeIf(sku -> craftOnly.contains(sku.itemId()));
         }
 
         if (strategy == CraftStrategy.FULL_TREE) {
             craftOnly.addAll(recipesByResult.keySet());
             craftOnly.removeAll(buyOnly);
-            purchasable.removeAll(craftOnly);
+            purchasable.removeIf(sku -> craftOnly.contains(sku.itemId()));
         }
 
         if (strategy == CraftStrategy.TARGET_ONLY && allowFallback) {
             boolean changed = true;
             while (changed) {
                 changed = false;
-                Set<Integer> crafted = craftedResults(allowed, recipes);
+                Set<Sku> crafted = craftedSkus(allowed, recipes, Set.of());
                 for (UnavailableItem missing : findMissing(
-                        targets, allowed, recipes, purchasable, crafted, itemNames)) {
+                        demand, allowed, recipes, purchasable, crafted, ingredientQuality, itemNames)) {
                     List<PlanModels.RecipeDef> candidates = recipesByResult.get(missing.itemId());
                     if (candidates == null || buyOnly.contains(missing.itemId())) {
                         continue;
@@ -83,17 +85,19 @@ public final class CraftStrategyResolver {
         }
 
         if (strategy == CraftStrategy.AUTO) {
-            return new Result(Set.copyOf(allowed), Set.copyOf(craftOnly), List.of(), false);
+            Set<Sku> crafted = craftedSkus(allowed, recipes, Set.of());
+            List<UnavailableItem> missing = findMissing(
+                    demand, allowed, recipes, purchasable, crafted, ingredientQuality, itemNames);
+            return new Result(Set.copyOf(allowed), Set.copyOf(craftOnly), List.copyOf(missing), false);
         }
 
-        Set<Integer> crafted = strategy == CraftStrategy.FULL_TREE
-                ? recipesByResult.keySet().stream()
-                        .filter(itemId -> !buyOnly.contains(itemId))
-                        .collect(Collectors.toSet())
-                : craftedResults(allowed, recipes);
+        Set<Sku> crafted = strategy == CraftStrategy.FULL_TREE
+                ? craftedSkus(Set.copyOf(recipes.stream().map(PlanModels.RecipeDef::id).toList()),
+                        recipes, buyOnly)
+                : craftedSkus(allowed, recipes, Set.of());
 
         List<UnavailableItem> missing = findMissing(
-                targets, allowed, recipes, purchasable, crafted, itemNames);
+                demand, allowed, recipes, purchasable, crafted, ingredientQuality, itemNames);
         boolean canFallback = missing.stream()
                 .anyMatch(item -> !buyOnly.contains(item.itemId())
                         && recipesByResult.containsKey(item.itemId()));
@@ -105,38 +109,48 @@ public final class CraftStrategyResolver {
                 canFallback);
     }
 
-    private static Set<Integer> craftedResults(Set<Integer> allowed, List<PlanModels.RecipeDef> recipes) {
-        return recipes.stream()
-                .filter(recipe -> allowed.contains(recipe.id()))
-                .map(PlanModels.RecipeDef::resultItemId)
-                .collect(Collectors.toSet());
+    private static Set<Sku> craftedSkus(Set<Integer> allowed,
+                                        List<PlanModels.RecipeDef> recipes,
+                                        Set<Integer> excludedResults) {
+        Set<Sku> crafted = new HashSet<>();
+        for (PlanModels.RecipeDef recipe : recipes) {
+            if (!allowed.contains(recipe.id()) || excludedResults.contains(recipe.resultItemId())) {
+                continue;
+            }
+            crafted.add(Sku.nq(recipe.resultItemId()));
+            crafted.add(Sku.of(recipe.resultItemId(), true));
+        }
+        return crafted;
     }
 
     private static List<UnavailableItem> findMissing(
-            Set<Integer> targets,
+            Map<Sku, Integer> demand,
             Set<Integer> allowed,
             List<PlanModels.RecipeDef> recipes,
-            Set<Integer> purchasable,
-            Set<Integer> crafted,
+            Set<Sku> purchasable,
+            Set<Sku> crafted,
+            Map<Integer, Boolean> ingredientQuality,
             Map<Integer, String> itemNames) {
 
-        Set<Integer> required = new LinkedHashSet<>(targets);
+        Set<Sku> required = new LinkedHashSet<>(demand.keySet());
         for (PlanModels.RecipeDef recipe : recipes) {
             if (!allowed.contains(recipe.id())) {
                 continue;
             }
             for (PlanModels.IngredientDef ingredient : recipe.ingredients()) {
-                required.add(ingredient.itemId());
+                boolean hq = ingredientQuality.getOrDefault(ingredient.itemId(), false);
+                required.add(Sku.of(ingredient.itemId(), hq));
             }
         }
 
-        Map<Integer, UnavailableItem> missing = new LinkedHashMap<>();
-        for (Integer itemId : required) {
-            if (!purchasable.contains(itemId) && !crafted.contains(itemId)) {
-                missing.putIfAbsent(itemId, new UnavailableItem(
-                        itemId,
-                        itemNames.getOrDefault(itemId, "Item " + itemId),
-                        "NO_MARKET_OR_VENDOR"));
+        Map<Sku, UnavailableItem> missing = new LinkedHashMap<>();
+        for (Sku sku : required) {
+            if (!purchasable.contains(sku) && !crafted.contains(sku)) {
+                missing.putIfAbsent(sku, new UnavailableItem(
+                        sku.itemId(),
+                        itemNames.getOrDefault(sku.itemId(), "Item " + sku.itemId()),
+                        "NO_MARKET_OR_VENDOR",
+                        sku.hq()));
             }
         }
         return new ArrayList<>(missing.values());

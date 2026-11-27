@@ -23,7 +23,17 @@ public final class PlanModels {
     ) {
     }
 
-    public record Lot(int itemId, int worldId, int pricePerUnit, int quantity) {
+    public record Lot(Sku sku, int worldId, int pricePerUnit, int quantity) {
+        public int itemId() {
+            return sku.itemId();
+        }
+
+        public boolean hq() {
+            return sku.hq();
+        }
+    }
+
+    public record RecipeRun(int recipeId, boolean hq, int times) {
     }
 
     public record PlannerInput(
@@ -33,7 +43,9 @@ public final class PlanModels {
             Set<Integer> craftOnly,
             Set<Integer> materiaWorldIds,
             int homeWorldId,
-            int maxMoves
+            int maxMoves,
+            Map<Sku, Integer> demand,
+            Map<Integer, Boolean> ingredientQuality
     ) {
     }
 
@@ -45,8 +57,8 @@ public final class PlanModels {
             long totalCost,
             List<SelectedLot> lots,
             Map<Integer, Integer> vendorQuantities,
-            Map<Integer, Integer> recipeRuns,
-            Map<Integer, Integer> leftovers,
+            List<RecipeRun> recipeRuns,
+            Map<Sku, Integer> leftovers,
             List<Integer> worlds
     ) {
     }

@@ -9,7 +9,7 @@ public final class PlanDtos {
     private PlanDtos() {
     }
 
-    public record Target(int itemId, int quantity) {
+    public record Target(int itemId, int quantity, String quality) {
     }
 
     public record PlanRequest(
@@ -20,7 +20,8 @@ public final class PlanDtos {
             Map<Integer, String> locks,
             Boolean refresh,
             String craftStrategy,
-            Boolean allowCraftFallback
+            Boolean allowCraftFallback,
+            Map<Integer, String> qualityOverrides
     ) {
     }
 
@@ -51,6 +52,7 @@ public final class PlanDtos {
             int quantity,
             int unitPrice,
             long lineTotal,
+            boolean hq,
             VendorInfo vendor
     ) {
     }
@@ -66,6 +68,7 @@ public final class PlanDtos {
             int itemId,
             String itemName,
             int recipeId,
+            boolean hq,
             int runs,
             int yield,
             int produced,
@@ -76,7 +79,8 @@ public final class PlanDtos {
     public record Leftover(
             int itemId,
             String itemName,
-            int quantity
+            int quantity,
+            boolean hq
     ) {
     }
 
@@ -107,10 +111,18 @@ public final class PlanDtos {
     ) {
     }
 
-    public record ItemDemand(
+    public record ItemInfo(
             int itemId,
             String name,
-            int demand
+            boolean canBeHq
+    ) {
+    }
+
+    public record Demand(
+            int itemId,
+            String name,
+            boolean hq,
+            int quantity
     ) {
     }
 
@@ -131,6 +143,7 @@ public final class PlanDtos {
     public record LotModel(
             int itemId,
             int worldId,
+            boolean hq,
             int pricePerUnit,
             int quantity,
             long total
@@ -150,7 +163,9 @@ public final class PlanDtos {
             int homeWorldId,
             int maxMoves,
             List<WorldRef> worlds,
-            List<ItemDemand> items,
+            List<ItemInfo> items,
+            List<Demand> demands,
+            Map<Integer, String> qualityOverrides,
             List<RecipeModel> recipes,
             List<LotModel> lots,
             List<VendorModel> vendors,

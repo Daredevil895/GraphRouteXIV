@@ -58,10 +58,9 @@ indivisible, so the planner may deliberately overbuy a cheap stack.
 
 ## Status
 
-M5.2 — craft strategies (`AUTO`, `TARGET_ONLY` + `allowCraftFallback`, `FULL_TREE`),
-structured `422 items_unavailable`, vendor locations (all zones, one cheapest NPC per
-zone, name/title/zone/map), `vendor` info in plans, flat craft tree, 40-target limit.
-Next: HQ/NQ with per-material overrides; vendor X/Y after map-formula calibration.
+M5.3 — HQ/NQ as separate SKUs, per-target quality and per-material `qualityOverrides`,
+HQ crafting at the same material cost (chance not modeled, warning in response),
+NQ-only vendor offers. Next: vendor X/Y after map-formula calibration.
 
 ## Tuning for a 2-vCPU VPS
 

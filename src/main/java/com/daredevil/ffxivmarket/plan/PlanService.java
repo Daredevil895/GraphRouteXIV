@@ -135,7 +135,7 @@ public class PlanService {
                 prepared.snapshot().fetchedAt(),
                 prepared.strategy().name(),
                 plans,
-                List.of());
+                warnings(prepared));
     }
 
     private PlanDtos.PlanModelResponse modelInternal(PlanDtos.PlanRequest request) {
@@ -150,12 +150,22 @@ public class PlanService {
                         world.region()))
                 .toList();
 
-        List<PlanDtos.ItemDemand> items = prepared.graph().itemIds().stream()
-                .map(itemId -> new PlanDtos.ItemDemand(
+        List<PlanDtos.ItemInfo> items = prepared.graph().itemIds().stream()
+                .map(itemId -> new PlanDtos.ItemInfo(
                         itemId,
                         name(prepared.itemNames(), itemId),
-                        prepared.targets().getOrDefault(itemId, 0)))
-                .sorted(Comparator.comparing(PlanDtos.ItemDemand::name))
+                        prepared.canBeHq().getOrDefault(itemId, false)))
+                .sorted(Comparator.comparing(PlanDtos.ItemInfo::name))
+                .toList();
+
+        List<PlanDtos.Demand> demands = prepared.demand().entrySet().stream()
+                .map(entry -> new PlanDtos.Demand(
+                        entry.getKey().itemId(),
+                        name(prepared.itemNames(), entry.getKey().itemId()),
+                        entry.getKey().hq(),
+                        entry.getValue()))
+                .sorted(Comparator.comparing(PlanDtos.Demand::name)
+                        .thenComparing(PlanDtos.Demand::hq))
                 .toList();
 
         List<PlanDtos.RecipeModel> recipes = prepared.graph().recipes().stream()
@@ -172,8 +182,9 @@ public class PlanService {
 
         List<PlanDtos.LotModel> lots = prepared.lots().stream()
                 .map(lot -> new PlanDtos.LotModel(
-                        lot.itemId(),
+                        lot.sku().itemId(),
                         lot.worldId(),
+                        lot.sku().hq(),
                         lot.pricePerUnit(),
                         lot.quantity(),
                         (long) lot.pricePerUnit() * lot.quantity()))
@@ -192,18 +203,23 @@ public class PlanService {
                 prepared.maxMoves(),
                 worlds,
                 items,
+                demands,
+                prepared.qualityOverrides(),
                 recipes,
                 lots,
                 vendors,
-                List.of());
+                warnings(prepared));
     }
 
     private PreparedPlan prepare(PlanDtos.PlanRequest request) {
         validate(request);
 
         Map<Integer, Integer> targets = new LinkedHashMap<>();
+        Map<Sku, Integer> demand = new LinkedHashMap<>();
         for (PlanDtos.Target target : request.targets()) {
+            boolean hq = parseQuality(target.quality());
             targets.merge(target.itemId(), target.quantity(), Integer::sum);
+            demand.merge(new Sku(target.itemId(), hq), target.quantity(), Integer::sum);
         }
         int maxMoves = request.maxMoves() == null
                 ? 8
@@ -213,6 +229,19 @@ public class PlanService {
         CraftStrategy strategy = parseStrategy(request.craftStrategy());
         boolean allowFallback = Boolean.TRUE.equals(request.allowCraftFallback())
                 && strategy == CraftStrategy.TARGET_ONLY;
+
+        Map<Integer, Boolean> ingredientQuality = new HashMap<>();
+        if (request.qualityOverrides() != null) {
+            for (Map.Entry<Integer, String> override : request.qualityOverrides().entrySet()) {
+                ingredientQuality.put(override.getKey(), parseQuality(override.getValue()));
+            }
+        }
+        Map<Integer, String> qualityOverrides = new LinkedHashMap<>();
+        ingredientQuality.forEach((itemId, hq) -> {
+            if (hq) {
+                qualityOverrides.put(itemId, "HQ");
+            }
+        });
 
         Map<Integer, Rows.World> worldsById = catalog.findWorlds().stream()
                 .collect(toMap(Rows.World::id, world -> world));
@@ -260,8 +289,11 @@ public class PlanService {
             craftOnly.removeAll(buyOnly);
         }
         treeSize.record(graph.itemIds().size());
-        Map<Integer, String> itemNames = itemRepository.findAllById(graph.itemIds()).stream()
+        List<ItemEntity> itemEntities = itemRepository.findAllById(graph.itemIds());
+        Map<Integer, String> itemNames = itemEntities.stream()
                 .collect(toMap(ItemEntity::getId, ItemEntity::getName));
+        Map<Integer, Boolean> canBeHq = itemEntities.stream()
+                .collect(toMap(ItemEntity::getId, ItemEntity::isCanBeHq));
 
         MarketModels.MarketSnapshot snapshot = market.snapshot(graph.itemIds(), refresh);
         List<PlanModels.Lot> rawLots = new ArrayList<>();
@@ -274,9 +306,9 @@ public class PlanService {
                 continue;
             }
             for (MarketModels.Listing listing : listings.listings()) {
-                if (!listing.hq() && worldsById.containsKey(listing.worldId())) {
+                if (worldsById.containsKey(listing.worldId())) {
                     rawLots.add(new PlanModels.Lot(
-                            itemId,
+                            new Sku(itemId, listing.hq()),
                             listing.worldId(),
                             listing.pricePerUnit(),
                             listing.quantity()));
@@ -315,21 +347,24 @@ public class PlanService {
             }
         }
 
-        Set<Integer> purchasable = new HashSet<>();
+        Set<Sku> purchasable = new HashSet<>();
         for (PlanModels.Lot lot : lots) {
-            purchasable.add(lot.itemId());
+            purchasable.add(lot.sku());
         }
-        purchasable.addAll(vendorPrices.keySet());
-        purchasable.removeAll(craftOnly);
+        for (Integer itemId : vendorPrices.keySet()) {
+            purchasable.add(Sku.nq(itemId));
+        }
+        purchasable.removeIf(sku -> craftOnly.contains(sku.itemId()));
 
         CraftStrategyResolver.Result resolution = CraftStrategyResolver.resolve(
                 strategy,
-                targets.keySet(),
+                demand,
                 graph.recipes(),
                 graph.recipesByResult(),
                 buyOnly,
                 craftOnly,
                 purchasable,
+                ingredientQuality,
                 itemNames,
                 allowFallback);
         if (!resolution.unavailable().isEmpty()) {
@@ -338,7 +373,7 @@ public class PlanService {
         PlanModels.RecipeGraph filteredGraph = filterGraph(graph, resolution.allowedRecipeIds());
 
         return new PreparedPlan(
-                Map.copyOf(targets),
+                Map.copyOf(demand),
                 maxMoves,
                 worldsById,
                 home,
@@ -346,10 +381,13 @@ public class PlanService {
                 resolution.craftOnly(),
                 filteredGraph,
                 itemNames,
+                canBeHq,
                 snapshot,
                 lots,
                 Map.copyOf(vendorPrices),
                 List.copyOf(vendorOffersView),
+                Map.copyOf(ingredientQuality),
+                Map.copyOf(qualityOverrides),
                 strategy);
     }
 
@@ -372,7 +410,9 @@ public class PlanService {
                 prepared.craftOnly(),
                 prepared.materiaWorlds(),
                 prepared.home().id(),
-                prepared.maxMoves());
+                prepared.maxMoves(),
+                prepared.demand(),
+                prepared.ingredientQuality());
     }
 
     private PlanDtos.PlanOption toOption(PlanModels.PlannerOption option,
@@ -388,11 +428,12 @@ public class PlanService {
             purchases.add(new PlanDtos.Purchase(
                     lot.worldId(),
                     world == null ? String.valueOf(lot.worldId()) : world.name(),
-                    lot.itemId(),
-                    name(itemNames, lot.itemId()),
+                    lot.sku().itemId(),
+                    name(itemNames, lot.sku().itemId()),
                     selected.quantity(),
                     lot.pricePerUnit(),
                     (long) lot.pricePerUnit() * selected.quantity(),
+                    lot.sku().hq(),
                     null));
         }
         for (Map.Entry<Integer, Integer> vendor : option.vendorQuantities().entrySet()) {
@@ -411,21 +452,23 @@ public class PlanService {
                     vendor.getValue(),
                     (int) unitPrice,
                     unitPrice * vendor.getValue(),
+                    false,
                     chosen == null ? null : chosen.vendor()));
         }
         purchases.sort(Comparator.comparing(PlanDtos.Purchase::world)
                 .thenComparing(PlanDtos.Purchase::itemName));
 
-        List<PlanDtos.CraftStep> crafts = option.recipeRuns().entrySet().stream()
-                .map(entry -> {
-                    PlanModels.RecipeDef recipe = recipeById.get(entry.getKey());
+        List<PlanDtos.CraftStep> crafts = option.recipeRuns().stream()
+                .map(run -> {
+                    PlanModels.RecipeDef recipe = recipeById.get(run.recipeId());
                     return new PlanDtos.CraftStep(
                             recipe.resultItemId(),
                             name(itemNames, recipe.resultItemId()),
                             recipe.id(),
-                            entry.getValue(),
+                            run.hq(),
+                            run.times(),
                             recipe.yield(),
-                            entry.getValue() * recipe.yield(),
+                            run.times() * recipe.yield(),
                             recipe.ingredients().stream()
                                     .map(ingredient -> new PlanDtos.CraftIngredient(
                                             ingredient.itemId(),
@@ -433,15 +476,18 @@ public class PlanService {
                                             ingredient.amount()))
                                     .toList());
                 })
-                .sorted(Comparator.comparing(PlanDtos.CraftStep::itemName))
+                .sorted(Comparator.comparing(PlanDtos.CraftStep::itemName)
+                        .thenComparing(PlanDtos.CraftStep::hq))
                 .toList();
 
         List<PlanDtos.Leftover> leftovers = option.leftovers().entrySet().stream()
                 .map(entry -> new PlanDtos.Leftover(
-                        entry.getKey(),
-                        name(itemNames, entry.getKey()),
-                        entry.getValue()))
-                .sorted(Comparator.comparing(PlanDtos.Leftover::itemName))
+                        entry.getKey().itemId(),
+                        name(itemNames, entry.getKey().itemId()),
+                        entry.getValue(),
+                        entry.getKey().hq()))
+                .sorted(Comparator.comparing(PlanDtos.Leftover::itemName)
+                        .thenComparing(PlanDtos.Leftover::hq))
                 .toList();
 
         List<String> worlds = option.worlds().stream()
@@ -462,6 +508,14 @@ public class PlanService {
 
     private static String name(Map<Integer, String> names, int itemId) {
         return names.getOrDefault(itemId, "Item " + itemId);
+    }
+
+    private static List<String> warnings(PreparedPlan prepared) {
+        boolean hq = prepared.demand().keySet().stream().anyMatch(Sku::hq)
+                || prepared.ingredientQuality().values().stream().anyMatch(Boolean::booleanValue);
+        return hq
+                ? List.of("HQ crafting chance is not modeled; the plan assumes HQ can be produced from the same ingredients.")
+                : List.of();
     }
 
     private void validate(PlanDtos.PlanRequest request) {
@@ -499,6 +553,17 @@ public class PlanService {
         }
     }
 
+    private static boolean parseQuality(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        return switch (value.trim().toUpperCase()) {
+            case "NQ" -> false;
+            case "HQ" -> true;
+            default -> throw new BadRequestException("Unknown quality '" + value + "' (expected NQ or HQ)");
+        };
+    }
+
     private static PlanModels.RecipeGraph filterGraph(PlanModels.RecipeGraph graph, Set<Integer> allowed) {
         if (allowed.size() >= graph.recipes().size()) {
             return graph;
@@ -516,7 +581,7 @@ public class PlanService {
     }
 
     private record PreparedPlan(
-            Map<Integer, Integer> targets,
+            Map<Sku, Integer> demand,
             int maxMoves,
             Map<Integer, Rows.World> worldsById,
             Rows.World home,
@@ -524,10 +589,13 @@ public class PlanService {
             Set<Integer> craftOnly,
             PlanModels.RecipeGraph graph,
             Map<Integer, String> itemNames,
+            Map<Integer, Boolean> canBeHq,
             MarketModels.MarketSnapshot snapshot,
             List<PlanModels.Lot> lots,
             Map<Integer, Long> vendorPrices,
             List<PlanDtos.VendorOfferView> vendorOffers,
+            Map<Integer, Boolean> ingredientQuality,
+            Map<Integer, String> qualityOverrides,
             CraftStrategy strategy
     ) {
     }

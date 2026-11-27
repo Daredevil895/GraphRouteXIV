@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 
 import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.plan.PlanModels;
+import com.daredevil.ffxivmarket.plan.Sku;
 
 /**
  * Drops nonsense listings and keeps the search space small enough for a 2-vCPU box.
@@ -21,7 +22,7 @@ public final class LotFilter {
     }
 
     public static List<PlanModels.Lot> select(List<PlanModels.Lot> lots, MarketProperties properties) {
-        Map<Integer, List<PlanModels.Lot>> byItem = new LinkedHashMap<>();
+        Map<Sku, List<PlanModels.Lot>> byItem = new LinkedHashMap<>();
         for (PlanModels.Lot lot : lots) {
             if (lot.pricePerUnit() <= 0 || lot.quantity() <= 0) {
                 continue;
@@ -33,7 +34,7 @@ public final class LotFilter {
             if (total > properties.maxLotTotal()) {
                 continue;
             }
-            byItem.computeIfAbsent(lot.itemId(), key -> new ArrayList<>()).add(lot);
+            byItem.computeIfAbsent(lot.sku(), key -> new ArrayList<>()).add(lot);
         }
 
         List<PlanModels.Lot> result = new ArrayList<>();

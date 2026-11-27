@@ -39,10 +39,10 @@ class PlanServiceValidationTest {
     void rejectsTooManyTargets() {
         List<PlanDtos.Target> targets = new ArrayList<>();
         for (int index = 0; index < 41; index++) {
-            targets.add(new PlanDtos.Target(index + 1, 1));
+            targets.add(new PlanDtos.Target(index + 1, 1, "NQ"));
         }
         PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
-                39, targets, 4, true, null, false, null, null);
+                39, targets, 4, true, null, false, null, null, null);
 
         assertThatThrownBy(() -> service.plan(request))
                 .isInstanceOf(BadRequestException.class)

@@ -25,12 +25,14 @@ class CraftStrategyResolverTest {
             300, List.of(DEEP));
     private static final Map<Integer, String> NAMES = Map.of(
             100, "Target", 200, "Intermediate", 300, "Deep", 400, "Raw");
+    private static final Map<Sku, Integer> TARGET_NQ = Map.of(Sku.nq(100), 1);
 
     @Test
     void autoAllowsEverything() {
         var result = CraftStrategyResolver.resolve(
-                CraftStrategy.AUTO, Set.of(100), RECIPES, BY_RESULT,
-                Set.of(), Set.of(), Set.of(200, 300), NAMES, false);
+                CraftStrategy.AUTO, TARGET_NQ, RECIPES, BY_RESULT,
+                Set.of(), Set.of(), Set.of(Sku.nq(200), Sku.nq(300), Sku.nq(400)),
+                Map.of(), NAMES, false);
 
         assertThat(result.allowedRecipeIds()).containsExactlyInAnyOrder(1, 2, 3);
         assertThat(result.unavailable()).isEmpty();
@@ -40,19 +42,23 @@ class CraftStrategyResolverTest {
     @Test
     void targetOnlyWithoutFallbackReportsMissingIntermediate() {
         var result = CraftStrategyResolver.resolve(
-                CraftStrategy.TARGET_ONLY, Set.of(100), RECIPES, BY_RESULT,
-                Set.of(), Set.of(), Set.of(300), NAMES, false);
+                CraftStrategy.TARGET_ONLY, TARGET_NQ, RECIPES, BY_RESULT,
+                Set.of(), Set.of(), Set.of(Sku.nq(300)),
+                Map.of(), NAMES, false);
 
         assertThat(result.allowedRecipeIds()).containsExactly(1);
+        assertThat(result.craftOnly()).containsExactly(100);
         assertThat(result.unavailable()).extracting(UnavailableItem::itemId).containsExactly(200);
+        assertThat(result.unavailable()).extracting(UnavailableItem::hq).containsExactly(false);
         assertThat(result.canCraftFallback()).isTrue();
     }
 
     @Test
     void targetOnlyWithFallbackAddsRecipeForMissingIntermediate() {
         var result = CraftStrategyResolver.resolve(
-                CraftStrategy.TARGET_ONLY, Set.of(100), RECIPES, BY_RESULT,
-                Set.of(), Set.of(), Set.of(300), NAMES, true);
+                CraftStrategy.TARGET_ONLY, TARGET_NQ, RECIPES, BY_RESULT,
+                Set.of(), Set.of(), Set.of(Sku.nq(300)),
+                Map.of(), NAMES, true);
 
         assertThat(result.allowedRecipeIds()).containsExactlyInAnyOrder(1, 2);
         assertThat(result.unavailable()).isEmpty();
@@ -61,8 +67,9 @@ class CraftStrategyResolverTest {
     @Test
     void targetOnlyFallbackStopsAtUncraftableRaw() {
         var result = CraftStrategyResolver.resolve(
-                CraftStrategy.TARGET_ONLY, Set.of(100), RECIPES, BY_RESULT,
-                Set.of(), Set.of(), Set.of(), NAMES, true);
+                CraftStrategy.TARGET_ONLY, TARGET_NQ, RECIPES, BY_RESULT,
+                Set.of(), Set.of(), Set.of(),
+                Map.of(), NAMES, true);
 
         assertThat(result.allowedRecipeIds()).containsExactlyInAnyOrder(1, 2, 3);
         assertThat(result.unavailable()).extracting(UnavailableItem::itemId).containsExactly(400);
@@ -72,10 +79,11 @@ class CraftStrategyResolverTest {
     @Test
     void fullTreeForcesCraftForCraftableItems() {
         var result = CraftStrategyResolver.resolve(
-                CraftStrategy.FULL_TREE, Set.of(100), List.of(TARGET, INTERMEDIATE), Map.of(
+                CraftStrategy.FULL_TREE, TARGET_NQ, List.of(TARGET, INTERMEDIATE), Map.of(
                         100, List.of(TARGET),
                         200, List.of(INTERMEDIATE)),
-                Set.of(), Set.of(), Set.of(300), NAMES, false);
+                Set.of(), Set.of(), Set.of(Sku.nq(300)),
+                Map.of(), NAMES, false);
 
         assertThat(result.allowedRecipeIds()).containsExactlyInAnyOrder(1, 2);
         assertThat(result.craftOnly()).containsExactlyInAnyOrder(100, 200);
@@ -85,13 +93,38 @@ class CraftStrategyResolverTest {
     @Test
     void buyLockWinsOverFullTree() {
         var result = CraftStrategyResolver.resolve(
-                CraftStrategy.FULL_TREE, Set.of(100), List.of(TARGET, INTERMEDIATE), Map.of(
+                CraftStrategy.FULL_TREE, TARGET_NQ, List.of(TARGET, INTERMEDIATE), Map.of(
                         100, List.of(TARGET),
                         200, List.of(INTERMEDIATE)),
-                Set.of(200), Set.of(), Set.of(200, 300), NAMES, false);
+                Set.of(200), Set.of(), Set.of(Sku.nq(200), Sku.nq(300)),
+                Map.of(), NAMES, false);
 
         assertThat(result.allowedRecipeIds()).containsExactly(1);
         assertThat(result.craftOnly()).containsExactly(100);
         assertThat(result.unavailable()).isEmpty();
+    }
+
+    @Test
+    void hqTargetCanBeCraftedFromNqIngredient() {
+        var result = CraftStrategyResolver.resolve(
+                CraftStrategy.TARGET_ONLY, Map.of(Sku.of(100, true), 1), RECIPES, BY_RESULT,
+                Set.of(), Set.of(), Set.of(Sku.nq(200)),
+                Map.of(), NAMES, false);
+
+        assertThat(result.allowedRecipeIds()).containsExactly(1);
+        assertThat(result.craftOnly()).containsExactly(100);
+        assertThat(result.unavailable()).isEmpty();
+    }
+
+    @Test
+    void hqIngredientOverrideNeedsHqSupplyOrFallback() {
+        var result = CraftStrategyResolver.resolve(
+                CraftStrategy.TARGET_ONLY, TARGET_NQ, RECIPES, BY_RESULT,
+                Set.of(), Set.of(), Set.of(Sku.nq(200)),
+                Map.of(200, true), NAMES, false);
+
+        assertThat(result.unavailable()).extracting(UnavailableItem::itemId).containsExactly(200);
+        assertThat(result.unavailable()).extracting(UnavailableItem::hq).containsExactly(true);
+        assertThat(result.canCraftFallback()).isTrue();
     }
 }

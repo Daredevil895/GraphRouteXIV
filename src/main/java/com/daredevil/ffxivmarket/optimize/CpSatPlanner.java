@@ -13,6 +13,7 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 
 import com.daredevil.ffxivmarket.plan.PlanModels;
+import com.daredevil.ffxivmarket.plan.Sku;
 import com.google.ortools.Loader;
 import com.google.ortools.sat.BoolVar;
 import com.google.ortools.sat.CpModel;
@@ -51,10 +52,12 @@ public class CpSatPlanner {
         CpModel model = new CpModel();
         List<PlanModels.RecipeDef> recipes = input.graph().recipes();
         Map<Integer, PlanModels.RecipeDef> recipeById = new HashMap<>();
-        Map<Integer, IntVar> runs = new LinkedHashMap<>();
+        Map<Integer, IntVar> runsNq = new LinkedHashMap<>();
+        Map<Integer, IntVar> runsHq = new LinkedHashMap<>();
         for (PlanModels.RecipeDef recipe : recipes) {
             recipeById.put(recipe.id(), recipe);
-            runs.put(recipe.id(), model.newIntVar(0, MAX_RUNS, "u" + recipe.id()));
+            runsNq.put(recipe.id(), model.newIntVar(0, MAX_RUNS, "un" + recipe.id()));
+            runsHq.put(recipe.id(), model.newIntVar(0, MAX_RUNS, "uh" + recipe.id()));
         }
 
         List<PlanModels.Lot> lots = input.lots();
@@ -81,43 +84,50 @@ public class CpSatPlanner {
         }
 
         for (int itemId : input.graph().itemIds()) {
-            LinearExprBuilder produced = LinearExpr.newBuilder();
-            for (PlanModels.RecipeDef recipe : input.graph().recipesByResult().getOrDefault(itemId, List.of())) {
-                IntVar run = runs.get(recipe.id());
-                if (run != null) {
-                    produced.addTerm(run, recipe.yield());
-                }
-            }
+            for (boolean hq : new boolean[]{false, true}) {
+                Sku sku = new Sku(itemId, hq);
 
-            LinearExprBuilder bought = LinearExpr.newBuilder();
-            for (int index = 0; index < lots.size(); index++) {
-                BoolVar take = lotVars.get(index);
-                if (take != null && lots.get(index).itemId() == itemId) {
-                    bought.addTerm(take, lots.get(index).quantity());
-                }
-            }
-            IntVar vendor = vendors.get(itemId);
-            if (vendor != null) {
-                bought.addTerm(vendor, 1);
-            }
-
-            LinearExprBuilder consumed = LinearExpr.newBuilder();
-            for (PlanModels.RecipeDef recipe : recipes) {
-                IntVar run = runs.get(recipe.id());
-                if (run == null) {
-                    continue;
-                }
-                for (PlanModels.IngredientDef ingredient : recipe.ingredients()) {
-                    if (ingredient.itemId() == itemId) {
-                        consumed.addTerm(run, ingredient.amount());
+                LinearExprBuilder produced = LinearExpr.newBuilder();
+                Map<Integer, IntVar> runs = hq ? runsHq : runsNq;
+                for (PlanModels.RecipeDef recipe : input.graph().recipesByResult().getOrDefault(itemId, List.of())) {
+                    IntVar run = runs.get(recipe.id());
+                    if (run != null) {
+                        produced.addTerm(run, recipe.yield());
                     }
                 }
-            }
 
-            int demand = input.graph().demand().getOrDefault(itemId, 0);
-            LinearExpr supply = LinearExpr.newBuilder().add(produced.build()).add(bought.build()).build();
-            LinearExpr need = LinearExpr.newBuilder().add(consumed.build()).add(demand).build();
-            model.addGreaterOrEqual(supply, need);
+                LinearExprBuilder bought = LinearExpr.newBuilder();
+                for (int index = 0; index < lots.size(); index++) {
+                    BoolVar take = lotVars.get(index);
+                    if (take != null && lots.get(index).sku().equals(sku)) {
+                        bought.addTerm(take, lots.get(index).quantity());
+                    }
+                }
+                if (!hq) {
+                    IntVar vendor = vendors.get(itemId);
+                    if (vendor != null) {
+                        bought.addTerm(vendor, 1);
+                    }
+                }
+
+                LinearExprBuilder consumed = LinearExpr.newBuilder();
+                boolean ingredientHq = input.ingredientQuality().getOrDefault(itemId, false);
+                if (ingredientHq == hq) {
+                    for (PlanModels.RecipeDef recipe : recipes) {
+                        for (PlanModels.IngredientDef ingredient : recipe.ingredients()) {
+                            if (ingredient.itemId() == itemId) {
+                                consumed.addTerm(runsNq.get(recipe.id()), ingredient.amount());
+                                consumed.addTerm(runsHq.get(recipe.id()), ingredient.amount());
+                            }
+                        }
+                    }
+                }
+
+                int demand = input.demand().getOrDefault(sku, 0);
+                LinearExpr supply = LinearExpr.newBuilder().add(produced.build()).add(bought.build()).build();
+                LinearExpr need = LinearExpr.newBuilder().add(consumed.build()).add(demand).build();
+                model.addGreaterOrEqual(supply, need);
+            }
         }
 
         LinearExprBuilder euVisits = LinearExpr.newBuilder();
@@ -175,7 +185,7 @@ public class CpSatPlanner {
         long totalCost = Math.round(solver.objectiveValue());
 
         List<PlanModels.SelectedLot> selected = new ArrayList<>();
-        Map<Integer, Integer> bought = new HashMap<>();
+        Map<Sku, Integer> bought = new HashMap<>();
         Set<Integer> visitedWorlds = new LinkedHashSet<>();
         visitedWorlds.add(input.homeWorldId());
         for (int index = 0; index < lots.size(); index++) {
@@ -183,7 +193,7 @@ public class CpSatPlanner {
             if (take != null && solver.booleanValue(take)) {
                 PlanModels.Lot lot = lots.get(index);
                 selected.add(new PlanModels.SelectedLot(lot, lot.quantity()));
-                bought.merge(lot.itemId(), lot.quantity(), Integer::sum);
+                bought.merge(lot.sku(), lot.quantity(), Integer::sum);
                 visitedWorlds.add(lot.worldId());
             }
         }
@@ -193,34 +203,31 @@ public class CpSatPlanner {
             int quantity = (int) Math.round(solver.value(entry.getValue()));
             if (quantity > 0) {
                 vendorQuantities.put(entry.getKey(), quantity);
-                bought.merge(entry.getKey(), quantity, Integer::sum);
+                bought.merge(Sku.nq(entry.getKey()), quantity, Integer::sum);
             }
         }
 
-        Map<Integer, Integer> recipeRuns = new LinkedHashMap<>();
-        Map<Integer, Integer> produced = new HashMap<>();
-        Map<Integer, Integer> consumed = new HashMap<>();
-        for (Map.Entry<Integer, IntVar> entry : runs.entrySet()) {
-            int times = (int) Math.round(solver.value(entry.getValue()));
-            if (times <= 0) {
-                continue;
-            }
-            recipeRuns.put(entry.getKey(), times);
-            PlanModels.RecipeDef recipe = recipeById.get(entry.getKey());
-            produced.merge(recipe.resultItemId(), times * recipe.yield(), Integer::sum);
-            for (PlanModels.IngredientDef ingredient : recipe.ingredients()) {
-                consumed.merge(ingredient.itemId(), times * ingredient.amount(), Integer::sum);
-            }
+        List<PlanModels.RecipeRun> recipeRuns = new ArrayList<>();
+        Map<Sku, Integer> produced = new HashMap<>();
+        Map<Sku, Integer> consumed = new HashMap<>();
+        for (PlanModels.RecipeDef recipe : recipes) {
+            int nq = (int) Math.round(solver.value(runsNq.get(recipe.id())));
+            int hq = (int) Math.round(solver.value(runsHq.get(recipe.id())));
+            addRun(recipe, false, nq, input, recipeRuns, produced, consumed);
+            addRun(recipe, true, hq, input, recipeRuns, produced, consumed);
         }
 
-        Map<Integer, Integer> leftovers = new LinkedHashMap<>();
+        Map<Sku, Integer> leftovers = new LinkedHashMap<>();
         for (int itemId : input.graph().itemIds()) {
-            int left = bought.getOrDefault(itemId, 0)
-                    + produced.getOrDefault(itemId, 0)
-                    - consumed.getOrDefault(itemId, 0)
-                    - input.graph().demand().getOrDefault(itemId, 0);
-            if (left > 0) {
-                leftovers.put(itemId, left);
+            for (boolean hq : new boolean[]{false, true}) {
+                Sku sku = new Sku(itemId, hq);
+                int left = bought.getOrDefault(sku, 0)
+                        + produced.getOrDefault(sku, 0)
+                        - consumed.getOrDefault(sku, 0)
+                        - input.demand().getOrDefault(sku, 0);
+                if (left > 0) {
+                    leftovers.put(sku, left);
+                }
             }
         }
 
@@ -234,8 +241,26 @@ public class CpSatPlanner {
                 totalCost,
                 List.copyOf(selected),
                 Map.copyOf(vendorQuantities),
-                Map.copyOf(recipeRuns),
+                List.copyOf(recipeRuns),
                 Map.copyOf(leftovers),
                 worlds);
+    }
+
+    private static void addRun(PlanModels.RecipeDef recipe,
+                               boolean hq,
+                               int times,
+                               PlanModels.PlannerInput input,
+                               List<PlanModels.RecipeRun> recipeRuns,
+                               Map<Sku, Integer> produced,
+                               Map<Sku, Integer> consumed) {
+        if (times <= 0) {
+            return;
+        }
+        recipeRuns.add(new PlanModels.RecipeRun(recipe.id(), hq, times));
+        produced.merge(Sku.of(recipe.resultItemId(), hq), times * recipe.yield(), Integer::sum);
+        for (PlanModels.IngredientDef ingredient : recipe.ingredients()) {
+            boolean ingredientHq = input.ingredientQuality().getOrDefault(ingredient.itemId(), false);
+            consumed.merge(Sku.of(ingredient.itemId(), ingredientHq), times * ingredient.amount(), Integer::sum);
+        }
     }
 }
