@@ -89,7 +89,8 @@ class PlanControllerTest {
                 39,
                 4,
                 List.of(new PlanDtos.WorldRef(39, "Omega", "chaos", "Chaos", "Europe")),
-                List.of(),
+                List.of(new PlanDtos.ItemInfo(2588, "Crayfish Ball", 21003,
+                        "/api/v1/icons/21003.png", false)),
                 List.of(),
                 Map.of(),
                 List.of(new PlanDtos.RecipeModel(1496, 2588, 1, false, List.of())),
@@ -108,6 +109,8 @@ class PlanControllerTest {
                 .andExpect(jsonPath("$.maxMoves").value(4))
                 .andExpect(jsonPath("$.marketDataAsOf").value("2026-11-26T23:55:00Z"))
                 .andExpect(jsonPath("$.vendorPrices.4868").value(36))
+                .andExpect(jsonPath("$.items[0].iconId").value(21003))
+                .andExpect(jsonPath("$.items[0].iconUrl").value("/api/v1/icons/21003.png"))
                 .andExpect(jsonPath("$.recipes[0].canHq").value(false));
     }
 

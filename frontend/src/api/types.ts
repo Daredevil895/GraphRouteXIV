@@ -212,6 +212,9 @@ export interface PlanModelItem {
   itemId: number
   name: string
   canBeHq: boolean
+  /** Round 5: present on new backends; relative path served from `data/icons`. */
+  iconId?: number | null
+  iconUrl?: string | null
 }
 
 export interface PlanModelDemand {

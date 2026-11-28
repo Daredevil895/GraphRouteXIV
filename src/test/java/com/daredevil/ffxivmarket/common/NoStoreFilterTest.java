@@ -49,6 +49,17 @@ class NoStoreFilterTest {
     }
 
     @Test
+    void iconResponsesKeepTheirImmutableCaching() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/icons/21003.png");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (servletRequest, servletResponse) -> {
+        });
+
+        assertThat(response.getHeader("Cache-Control")).isNull();
+    }
+
+    @Test
     void corsHeadersSetDownstreamArePreserved() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans/model");
         MockHttpServletResponse response = new MockHttpServletResponse();

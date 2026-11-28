@@ -118,6 +118,8 @@ public final class PlanDtos {
     public record ItemInfo(
             int itemId,
             String name,
+            Integer iconId,
+            String iconUrl,
             boolean canBeHq
     ) {
     }

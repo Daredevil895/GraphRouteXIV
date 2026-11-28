@@ -34,6 +34,30 @@ Run the API:
 mvn spring-boot:run
 ```
 
+### Item icons
+
+The API returns `iconUrl` as a relative path (`/api/v1/icons/{iconId}.png`) and serves
+the PNG itself from `data/icons/`. Download the icons ahead of time (the profile runs
+without a web server, so it does not occupy port 8080):
+
+```
+mvn spring-boot:run -Dspring-boot.run.profiles=icons
+```
+
+- Files go to `data/icons/{iconId}.png` (gitignored).
+- The current catalog has 26,258 distinct icon ids; expect roughly 100–150 MB of PNGs
+  (the first smoke batch averaged about 4 KB per icon).
+- Re-running the profile downloads only missing/empty files. A failed download makes the
+  process exit with code 1; successful runs exit 0.
+- Settings: `app.data.icon-base-url` (default `https://xivapi.com`),
+  `app.data.icon-concurrency` (8), `app.data.icon-limit` (0 = all). Env overrides:
+  `APP_DATA_ICON_BASE_URL`, `APP_DATA_ICON_CONCURRENCY`, `APP_DATA_ICON_LIMIT`.
+  Smoke test: `APP_DATA_ICON_LIMIT=20 mvn spring-boot:run -Dspring-boot.run.profiles=icons`.
+- Icons are cached as immutable for a year and support `ETag`/`If-None-Match`.
+
+Icon images are provided by [XIVAPI](https://xivapi.com/); item data comes from
+ffxiv-datamining and Universalis. Please keep usage reasonable.
+
 - `GET /api/v1/items?q=walnut`
 - `GET /api/v1/items/5371`
 - `GET /api/v1/prices?items=5371,5388&hq=false`

@@ -34,7 +34,7 @@ public class MarketService {
 
     private final MarketDataProvider provider;
     private final ItemRepository items;
-    private final Cache<Query, MarketModels.MarketSnapshot> cache;
+    private final Cache<Integer, MarketModels.CachedItem> cache;
     private final Timer fetchTimer;
     private final Semaphore fetchPermits;
     private final long fetchQueueTimeoutMillis;
@@ -45,11 +45,12 @@ public class MarketService {
                          MeterRegistry meterRegistry) {
         this.provider = provider;
         this.items = items;
-        // SEC-02: bound the cache by the number of listings it holds, not by the number of
-        // arbitrary id-set keys. An oversized set is evicted instead of growing the heap.
+        // SEC-02 + round 5: cache one entry per itemId, so overlapping id sets reuse the
+        // same listings. Weight is the number of listings in an item entry, not the number
+        // of arbitrary id-set keys; an oversized catalogue is still bounded by weight.
         this.cache = Caffeine.newBuilder()
                 .maximumWeight(Math.max(1, properties.cacheMaxWeight()))
-                .weigher((Query query, MarketModels.MarketSnapshot snapshot) -> weigh(snapshot))
+                .weigher((Integer itemId, MarketModels.CachedItem cached) -> weigh(cached))
                 .expireAfterWrite(Duration.ofSeconds(properties.cacheTtlSeconds()))
                 .recordStats()
                 .build();
@@ -75,6 +76,14 @@ public class MarketService {
         return snapshot(itemIds, false);
     }
 
+    /**
+     * Builds a snapshot from per-item cache entries.
+     *
+     * <p>{@code fetchedAt} is the <em>oldest</em> item timestamp in the snapshot: freshness
+     * must be conservative, because some of the listings may have been cached several
+     * minutes ago while others were fetched just now. {@code refresh} invalidates only the
+     * requested item ids; unrelated cached items are reused.
+     */
     public MarketModels.MarketSnapshot snapshot(Collection<Integer> itemIds, boolean refresh) {
         List<Integer> ids = itemIds.stream()
                 .filter(Objects::nonNull)
@@ -85,11 +94,26 @@ public class MarketService {
         if (ids.isEmpty()) {
             return new MarketModels.MarketSnapshot(Instant.now(), Map.of());
         }
-        Query key = new Query(ids);
         if (refresh) {
-            cache.invalidate(key);
+            cache.invalidateAll(ids);
         }
-        return cache.get(key, query -> fetchTimer.record(() -> loadWithPermit(query)));
+        Map<Integer, MarketModels.CachedItem> cached = cache.getAll(
+                ids, missing -> fetchTimer.record(() -> loadItems(missing)));
+
+        Map<Integer, MarketModels.ItemListings> listings = new HashMap<>();
+        Instant fetchedAt = null;
+        for (Integer itemId : ids) {
+            MarketModels.CachedItem entry = cached.get(itemId);
+            if (entry == null) {
+                continue;
+            }
+            listings.put(itemId, entry.listings());
+            if (fetchedAt == null || entry.fetchedAt().isBefore(fetchedAt)) {
+                fetchedAt = entry.fetchedAt();
+            }
+        }
+        return new MarketModels.MarketSnapshot(
+                fetchedAt == null ? Instant.now() : fetchedAt, listings);
     }
 
     /**
@@ -113,7 +137,44 @@ public class MarketService {
         return ids.stream().filter(id -> !blocked.contains(id)).toList();
     }
 
-    private MarketModels.MarketSnapshot loadWithPermit(Query query) {
+    /**
+     * Loads a Caffeine {@code getAll} batch. One fetch permit is held for the whole batch,
+     * then ids are chunked by 90 per region (Europe + Oceania) and merged.
+     *
+     * <p>Caffeine requires an entry for every requested key, so every missing id is
+     * present in the result even when the provider returns nothing for it. The timestamp
+     * is taken once after the batch finishes and shared by all entries in it; a later
+     * snapshot that combines batches reports the oldest value.
+     */
+    private Map<Integer, MarketModels.CachedItem> loadItems(Collection<? extends Integer> missing) {
+        List<Integer> ids = missing.stream().map(Integer::valueOf).distinct().sorted().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        acquireFetchPermit();
+        try {
+            Map<Integer, MarketModels.ItemListings> merged = new HashMap<>();
+            for (int from = 0; from < ids.size(); from += MAX_IDS_PER_REQUEST) {
+                List<Integer> chunk = ids.subList(from, Math.min(from + MAX_IDS_PER_REQUEST, ids.size()));
+                mergeRegion(merged, provider.fetchRegion("Europe", chunk, LISTINGS_PER_ITEM));
+                mergeRegion(merged, provider.fetchRegion("Oceania", chunk, LISTINGS_PER_ITEM));
+            }
+            Instant fetchedAt = Instant.now();
+            Map<Integer, MarketModels.CachedItem> result = new HashMap<>();
+            for (Integer itemId : ids) {
+                MarketModels.ItemListings listing = merged.get(itemId);
+                if (listing == null) {
+                    listing = new MarketModels.ItemListings(itemId, null, List.of());
+                }
+                result.put(itemId, new MarketModels.CachedItem(listing, fetchedAt));
+            }
+            return result;
+        } finally {
+            fetchPermits.release();
+        }
+    }
+
+    private void acquireFetchPermit() {
         boolean acquired;
         try {
             acquired = fetchPermits.tryAcquire(fetchQueueTimeoutMillis, TimeUnit.MILLISECONDS);
@@ -124,22 +185,6 @@ public class MarketService {
         if (!acquired) {
             throw new PlanBusyException("Market data provider is busy, try again in a few seconds");
         }
-        try {
-            return load(query);
-        } finally {
-            fetchPermits.release();
-        }
-    }
-
-    private MarketModels.MarketSnapshot load(Query query) {
-        Map<Integer, MarketModels.ItemListings> merged = new HashMap<>();
-        List<Integer> ids = query.ids();
-        for (int from = 0; from < ids.size(); from += MAX_IDS_PER_REQUEST) {
-            List<Integer> chunk = ids.subList(from, Math.min(from + MAX_IDS_PER_REQUEST, ids.size()));
-            mergeRegion(merged, provider.fetchRegion("Europe", chunk, LISTINGS_PER_ITEM));
-            mergeRegion(merged, provider.fetchRegion("Oceania", chunk, LISTINGS_PER_ITEM));
-        }
-        return new MarketModels.MarketSnapshot(Instant.now(), merged);
     }
 
     private static void mergeRegion(Map<Integer, MarketModels.ItemListings> target,
@@ -165,24 +210,14 @@ public class MarketService {
     }
 
     /**
-     * SEC-02: weight is the number of listings stored in the snapshot. An empty snapshot
-     * still costs one unit so a flood of empty id-sets cannot pin unbounded keys.
+     * Round 5: an item entry is weighted by its listing count. An empty (or unknown) item
+     * still costs one unit so a flood of empty items cannot pin unbounded keys.
      */
-    static int weigh(MarketModels.MarketSnapshot snapshot) {
-        int listings = 0;
-        for (MarketModels.ItemListings item : snapshot.items().values()) {
-            listings += item.listings().size();
-        }
-        return Math.max(1, listings);
+    static int weigh(MarketModels.CachedItem cached) {
+        return Math.max(1, cached.listings().listings().size());
     }
 
-    Cache<Query, MarketModels.MarketSnapshot> cacheView() {
+    Cache<Integer, MarketModels.CachedItem> cacheView() {
         return cache;
-    }
-
-    public record Query(List<Integer> ids) {
-        public Query {
-            ids = List.copyOf(ids);
-        }
     }
 }

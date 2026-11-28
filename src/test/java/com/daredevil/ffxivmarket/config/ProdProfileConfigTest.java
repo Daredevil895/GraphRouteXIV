@@ -24,6 +24,15 @@ class ProdProfileConfigTest {
     }
 
     @Test
+    void iconsProfileDoesNotStartAWebServer() throws Exception {
+        var sources = new YamlPropertySourceLoader()
+                .load("application-icons", new ClassPathResource("application-icons.yml"));
+        PropertySource<?> properties = sources.getFirst();
+
+        assertThat(properties.getProperty("spring.main.web-application-type")).isEqualTo("none");
+    }
+
+    @Test
     void defaultProfileBindsServerToLoopbackAndKeepsPrometheus() throws Exception {
         var sources = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"));

@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Service;
 
 import com.daredevil.ffxivmarket.catalog.CatalogService;
+import com.daredevil.ffxivmarket.catalog.api.IconUrls;
 import com.daredevil.ffxivmarket.catalog.entity.ItemEntity;
 import com.daredevil.ffxivmarket.catalog.entity.VendorNpcEntity;
 import com.daredevil.ffxivmarket.catalog.entity.VendorOfferEntity;
@@ -191,6 +192,8 @@ public class PlanService {
                 .map(itemId -> new PlanDtos.ItemInfo(
                         itemId,
                         name(prepared.itemNames(), itemId),
+                        prepared.iconIds().get(itemId),
+                        IconUrls.of(prepared.iconIds().get(itemId)),
                         prepared.canBeHq().getOrDefault(itemId, false)))
                 .sorted(Comparator.comparing(PlanDtos.ItemInfo::name))
                 .toList();
@@ -378,6 +381,12 @@ public class PlanService {
                 .collect(toMap(ItemEntity::getId, ItemEntity::getName));
         Map<Integer, Boolean> canBeHq = itemEntities.stream()
                 .collect(toMap(ItemEntity::getId, ItemEntity::isCanBeHq));
+        Map<Integer, Integer> iconIds = new HashMap<>();
+        for (ItemEntity item : itemEntities) {
+            if (item.getIconId() != null) {
+                iconIds.put(item.getId(), item.getIconId());
+            }
+        }
         PlanModels.RecipeGraph effectiveGraph = withEffectiveHq(graph, canBeHq);
 
         // B3: a non-tradeable target can only be planned when it can be crafted. If it is
@@ -498,6 +507,7 @@ public class PlanService {
                 activeGraph,
                 itemNames,
                 canBeHq,
+                iconIds,
                 snapshot,
                 activeLots,
                 Map.copyOf(activeVendorPrices),
@@ -804,6 +814,7 @@ public class PlanService {
             PlanModels.RecipeGraph graph,
             Map<Integer, String> itemNames,
             Map<Integer, Boolean> canBeHq,
+            Map<Integer, Integer> iconIds,
             MarketModels.MarketSnapshot snapshot,
             List<PlanModels.Lot> lots,
             Map<Integer, Long> vendorPrices,

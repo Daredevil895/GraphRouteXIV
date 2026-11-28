@@ -41,7 +41,7 @@ class ItemControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(5371))
                 .andExpect(jsonPath("$[0].name").value("Walnut Lumber"))
-                .andExpect(jsonPath("$[0].iconUrl").value("https://xivapi.com/i/021000/021003.png"));
+                .andExpect(jsonPath("$[0].iconUrl").value("/api/v1/icons/21003.png"));
     }
 
     @Test

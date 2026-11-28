@@ -10,6 +10,24 @@ public record DataProperties(
         Path iconDir,
         String patch,
         String universalisBaseUrl,
-        String dataminingBaseUrl
+        String dataminingBaseUrl,
+        String iconBaseUrl,
+        int iconConcurrency,
+        int iconLimit
 ) {
+    /**
+     * Defaults for optional icon import settings, so tests and partial local configs do not
+     * need to spell out every field.
+     */
+    public DataProperties {
+        if (iconBaseUrl == null || iconBaseUrl.isBlank()) {
+            iconBaseUrl = "https://xivapi.com";
+        }
+        if (iconConcurrency <= 0) {
+            iconConcurrency = 8;
+        }
+        if (iconLimit < 0) {
+            iconLimit = 0;
+        }
+    }
 }

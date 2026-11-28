@@ -34,4 +34,15 @@ public final class MarketModels {
             items = Map.copyOf(items);
         }
     }
+
+    /**
+     * Per-item cache entry. {@code fetchedAt} is the moment this item's listings were
+     * loaded (one timestamp per load batch), not the moment a particular response was
+     * assembled. A snapshot's {@code fetchedAt} is the oldest of these values.
+     */
+    public record CachedItem(
+            ItemListings listings,
+            Instant fetchedAt
+    ) {
+    }
 }

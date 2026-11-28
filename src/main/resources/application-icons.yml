@@ -1,0 +1,12 @@
+# Round 5: icon pre-download profile.
+# Runs as a plain (non-web) Spring application so port 8080 stays free while the API is up.
+# Usage: mvn spring-boot:run -Dspring-boot.run.profiles=icons
+# Smoke test: APP_DATA_ICON_LIMIT=20 mvn spring-boot:run -Dspring-boot.run.profiles=icons
+spring:
+  main:
+    web-application-type: none
+    banner-mode: "off"
+
+logging:
+  level:
+    com.daredevil.ffxivmarket.catalog.icon: INFO

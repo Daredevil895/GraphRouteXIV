@@ -7,7 +7,7 @@ const item: ItemSummary = {
   id: 5371,
   name: 'Walnut Lumber',
   iconId: 22456,
-  iconUrl: 'https://example.test/icon.png',
+  iconUrl: '/api/v1/icons/22456.png',
   marketable: true,
   canBeHq: true,
 }

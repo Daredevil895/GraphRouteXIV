@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
-import { fetchItem } from '../api/client'
+import { fetchItem, resolveApiUrl } from '../api/client'
 
 const iconCache = new Map<number, string>()
 const inflight = new Map<number, Promise<string>>()
@@ -13,7 +13,7 @@ function loadIcon(itemId: number): Promise<string> {
   }
 
   const request = fetchItem(itemId)
-    .then((item) => item.iconUrl ?? '')
+    .then((item) => resolveApiUrl(item.iconUrl) ?? '')
     .catch(() => '')
     .finally(() => {
       inflight.delete(itemId)

@@ -49,6 +49,9 @@ app:
   data:
     raw-dir: data/raw
     icon-dir: data/icons
+    icon-base-url: https://xivapi.com
+    icon-concurrency: 8
+    icon-limit: 0
     patch: "7.58"
     universalis-base-url: https://universalis.app
     datamining-base-url: https://raw.githubusercontent.com/xivapi/ffxiv-datamining/master/csv/en

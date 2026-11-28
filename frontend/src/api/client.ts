@@ -9,7 +9,41 @@ import type {
 } from './types'
 
 /** `VITE_API_BASE_URL` may be configured with a trailing slash. */
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+const BASE_URL = normalizeApiBase(import.meta.env.VITE_API_BASE_URL ?? '')
+
+function normalizeApiBase(base: string): string {
+  return base.trim().replace(/\/+$/, '')
+}
+
+/**
+ * Resolves a URL coming from the API against `VITE_API_BASE_URL`.
+ *
+ * Round 5: the backend serves icons as `/api/v1/icons/{iconId}.png`, so the
+ * frontend has to prepend the configured API origin. Absolute URLs (old
+ * backend / xivapi, `data:`) are returned untouched, and a missing value
+ * becomes `undefined` so `<img>` renders no broken `src`.
+ */
+export function resolveApiUrl(
+  path: string | null | undefined,
+  base: string = BASE_URL,
+): string | undefined {
+  const value = path?.trim()
+  if (!value) {
+    return undefined
+  }
+
+  // Absolute URL (`https:`, `data:`, …) or protocol-relative (`//cdn`).
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith('//')) {
+    return value
+  }
+
+  const normalizedBase = normalizeApiBase(base)
+  if (!normalizedBase) {
+    return value
+  }
+
+  return `${normalizedBase}${value.startsWith('/') ? '' : '/'}${value}`
+}
 
 /** Contract: wait at most 5 s for a `503`, then retry POST once. */
 const MAX_RETRY_WAIT_MS = 5_000
@@ -104,7 +138,7 @@ function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
 
 async function fetchOnce(path: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(`${BASE_URL}${path}`, init)
+    return await fetch(resolveApiUrl(path) ?? path, init)
   } catch (error) {
     if (init?.signal?.aborted) {
       throw error

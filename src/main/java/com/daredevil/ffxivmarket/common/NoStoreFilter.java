@@ -28,12 +28,20 @@ public class NoStoreFilter extends OncePerRequestFilter {
             "/v3/api-docs",
             "/swagger-ui");
 
+    /**
+     * Round 5: local item icons are immutable and opt into a long-lived public cache. They
+     * must not inherit the blanket {@code no-store} rule for API responses.
+     */
+    private static final List<String> IMMUTABLE_PREFIXES = List.of("/api/v1/icons/");
+
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (NO_STORE_PREFIXES.stream().anyMatch(path::startsWith)) {
+        boolean noStore = NO_STORE_PREFIXES.stream().anyMatch(path::startsWith)
+                && IMMUTABLE_PREFIXES.stream().noneMatch(path::startsWith);
+        if (noStore) {
             response.setHeader("Cache-Control", "no-store");
         }
         filterChain.doFilter(request, response);

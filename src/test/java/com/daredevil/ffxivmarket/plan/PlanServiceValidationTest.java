@@ -309,6 +309,26 @@ class PlanServiceValidationTest {
     }
 
     @Test
+    void modelItemsExposeLocalIconUrl() {
+        givenWorlds();
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(lumber.getIconId()).thenReturn(21003);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973Z"), Map.of()));
+
+        PlanDtos.PlanModelResponse model = service.planModel(request(39, targets(5371), 4));
+
+        assertThat(model.items()).singleElement().satisfies(item -> {
+            assertThat(item.itemId()).isEqualTo(5371);
+            assertThat(item.iconId()).isEqualTo(21003);
+            assertThat(item.iconUrl()).isEqualTo("/api/v1/icons/21003.png");
+        });
+    }
+
+    @Test
     void modelExposesMinimumVendorPricePerItem() {
         givenWorlds();
         ItemEntity greens = item(4868, "Gysahl Greens", true, false, false);

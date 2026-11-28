@@ -6,13 +6,14 @@ public final class IconUrls {
     }
 
     /**
-     * XIVAPI serves item icons from folders of 1000, e.g. icon 21003 -> /i/021000/021003.png.
+     * Round 5: the API points at the local icon endpoint, not XIVAPI. The frontend resolves
+     * the relative path against {@code VITE_API_BASE_URL}; icons are served from
+     * {@code data/icons/{iconId}.png} by {@link IconController}.
      */
     public static String of(Integer iconId) {
         if (iconId == null || iconId <= 0) {
             return null;
         }
-        int folder = (iconId / 1000) * 1000;
-        return "https://xivapi.com/i/%06d/%06d.png".formatted(folder, iconId);
+        return "/api/v1/icons/" + iconId + ".png";
     }
 }
