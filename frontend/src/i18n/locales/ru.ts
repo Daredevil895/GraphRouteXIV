@@ -174,6 +174,7 @@ export default {
     disclaimer: 'Не связано с Square Enix. FINAL FANTASY XIV © Square Enix.',
     data: 'Рыночные данные — Universalis · Иконки предметов — XIVAPI',
     patch: 'Патч данных {{patch}}',
+    privacy: 'Приватность',
   },
   common: {
     gil: 'гил',

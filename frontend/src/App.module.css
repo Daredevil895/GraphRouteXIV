@@ -64,6 +64,17 @@
   color: var(--text-dim);
 }
 
+.footerLink {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footerLink:hover,
+.footerLink:focus-visible {
+  color: var(--accent);
+}
+
 @media (max-width: 1024px) {
   .main {
     grid-template-columns: 1fr;

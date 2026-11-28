@@ -168,6 +168,7 @@ export default {
     disclaimer: 'Not affiliated with Square Enix. FINAL FANTASY XIV © Square Enix.',
     data: 'Market data by Universalis · Item icons by XIVAPI',
     patch: 'Data patch {{patch}}',
+    privacy: 'Privacy',
   },
   common: {
     gil: 'gil',
