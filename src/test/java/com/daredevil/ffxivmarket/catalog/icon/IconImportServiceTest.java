@@ -86,6 +86,26 @@ class IconImportServiceTest {
         assertThat(iconDir.resolve("2.png")).exists();
     }
 
+    @Test
+    void missingUpstreamIconsAreNotFailures() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(anyString(), eq(Integer.class))).thenReturn(List.of(1, 2));
+        IconDownloader downloader = mock(IconDownloader.class);
+        when(downloader.fetch(1)).thenThrow(new IconNotFoundException("HTTP 404"));
+        when(downloader.fetch(2)).thenReturn(new byte[]{7});
+        IconImportService service = service(jdbc, downloader, 0);
+
+        IconImportService.Summary summary = service.run();
+
+        assertThat(summary.total()).isEqualTo(2);
+        assertThat(summary.downloaded()).isEqualTo(1);
+        assertThat(summary.missing()).isEqualTo(1);
+        assertThat(summary.failed()).isZero();
+        assertThat(summary.ok()).isTrue();
+        assertThat(iconDir.resolve("1.png")).doesNotExist();
+        assertThat(iconDir.resolve("2.png")).exists();
+    }
+
     private IconImportService service(JdbcTemplate jdbc, IconDownloader downloader, int limit) {
         return new IconImportService(jdbc, properties(limit), downloader);
     }
@@ -94,6 +114,6 @@ class IconImportServiceTest {
         return new DataProperties(
                 Path.of("data/raw"), iconDir, "7.58",
                 "https://universalis.app", "https://example.test/csv",
-                "https://xivapi.com", 4, limit);
+                "https://xivapi.com", "https://v2.xivapi.com/api/asset", 4, limit);
     }
 }

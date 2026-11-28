@@ -58,11 +58,60 @@ class IconDownloaderTest {
                     properties("http://127.0.0.1:" + server.getAddress().getPort()));
 
             assertThatThrownBy(() -> downloader.fetch(21003))
-                    .isInstanceOf(IOException.class)
+                    .isInstanceOf(IconNotFoundException.class)
                     .hasMessageContaining("404");
             assertThat(calls).hasValue(1);
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void fallsBackToSecondarySourceWhenPrimaryReturns404() throws Exception {
+        byte[] body = "fallback".getBytes(StandardCharsets.US_ASCII);
+        HttpServer primary = server(exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        HttpServer fallback = rootServer(exchange -> {
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        try {
+            IconDownloader downloader = new IconDownloader(properties(
+                    "http://127.0.0.1:" + primary.getAddress().getPort(),
+                    "http://127.0.0.1:" + fallback.getAddress().getPort()));
+
+            assertThat(downloader.fetch(21003)).containsExactly(body);
+            assertThat(downloader.fallbackUrl(21003))
+                    .endsWith("?path=ui/icon/021000/021003.tex&format=png");
+        } finally {
+            primary.stop(0);
+            fallback.stop(0);
+        }
+    }
+
+    @Test
+    void reportsMissingWhenBothSourcesReturn404() throws Exception {
+        HttpServer primary = server(exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        HttpServer fallback = rootServer(exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        try {
+            IconDownloader downloader = new IconDownloader(properties(
+                    "http://127.0.0.1:" + primary.getAddress().getPort(),
+                    "http://127.0.0.1:" + fallback.getAddress().getPort()));
+
+            assertThatThrownBy(() -> downloader.fetch(21003))
+                    .isInstanceOf(IconNotFoundException.class);
+        } finally {
+            primary.stop(0);
+            fallback.stop(0);
         }
     }
 
@@ -73,10 +122,21 @@ class IconDownloaderTest {
         return server;
     }
 
+    private static HttpServer rootServer(com.sun.net.httpserver.HttpHandler handler) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", handler);
+        server.start();
+        return server;
+    }
+
     private static DataProperties properties(String iconBaseUrl) {
+        return properties(iconBaseUrl, "");
+    }
+
+    private static DataProperties properties(String iconBaseUrl, String fallbackBaseUrl) {
         return new DataProperties(
                 Path.of("data/raw"), Path.of("data/icons"), "7.58",
                 "https://universalis.app", "https://example.test/csv",
-                iconBaseUrl, 2, 0);
+                iconBaseUrl, fallbackBaseUrl, 2, 0);
     }
 }

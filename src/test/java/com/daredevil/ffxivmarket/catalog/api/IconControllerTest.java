@@ -32,7 +32,7 @@ class IconControllerTest {
         DataProperties properties = new DataProperties(
                 Path.of("data/raw"), iconDir, "7.58",
                 "https://universalis.app", "https://example.test/csv",
-                "https://xivapi.com", 8, 0);
+                "https://xivapi.com", "https://v2.xivapi.com/api/asset", 8, 0);
         mockMvc = MockMvcBuilders.standaloneSetup(new IconController(properties))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .build();

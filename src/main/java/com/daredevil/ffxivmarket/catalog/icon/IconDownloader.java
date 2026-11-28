@@ -6,6 +6,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,9 +16,13 @@ import org.springframework.stereotype.Component;
 import com.daredevil.ffxivmarket.config.DataProperties;
 
 /**
- * Downloads one item icon from XIVAPI. Retries up to three times on {@code 429}/{@code 5xx}
- * (and transient network errors) with a short linear backoff. Writes are the caller's job
- * so they can go through a temp file + atomic move.
+ * Downloads one item icon. The primary source is XIVAPI v1
+ * ({@code https://xivapi.com/i/021000/021003.png}); newer icons that v1 does not
+ * host yet are fetched from the optional fallback source (XIVAPI v2 asset API).
+ *
+ * <p>Retries up to three times per source on {@code 429}/{@code 5xx} (and transient
+ * network errors) with a short linear backoff. Writes are the caller's job so they
+ * can go through a temp file + atomic move.
  */
 @Component
 public class IconDownloader {
@@ -28,10 +34,11 @@ public class IconDownloader {
 
     private final HttpClient http;
     private final String baseUrl;
+    private final String fallbackBaseUrl;
 
     public IconDownloader(DataProperties properties) {
-        String base = properties.iconBaseUrl();
-        this.baseUrl = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        this.baseUrl = trimSlash(properties.iconBaseUrl());
+        this.fallbackBaseUrl = trimSlash(properties.iconFallbackBaseUrl());
         this.http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -39,7 +46,42 @@ public class IconDownloader {
     }
 
     public byte[] fetch(int iconId) throws IOException, InterruptedException {
-        URI uri = URI.create(url(iconId));
+        IOException last = null;
+        boolean canBeMissing = true;
+        for (URI uri : uris(iconId)) {
+            try {
+                return fetchUri(uri);
+            } catch (IconNotFoundException exception) {
+                last = exception;
+            } catch (IOException exception) {
+                // A transport/server error means "try again later", not "no such icon".
+                canBeMissing = false;
+                last = exception;
+            }
+        }
+        if (last == null) {
+            throw new IOException("No icon source configured");
+        }
+        if (canBeMissing) {
+            throw new IconNotFoundException("HTTP 404 for icon " + iconId);
+        }
+        throw last instanceof IconNotFoundException
+                ? new IOException(last.getMessage(), last)
+                : last;
+    }
+
+    private List<URI> uris(int iconId) {
+        List<URI> uris = new ArrayList<>(2);
+        if (!baseUrl.isBlank()) {
+            uris.add(URI.create(url(iconId)));
+        }
+        if (!fallbackBaseUrl.isBlank()) {
+            uris.add(URI.create(fallbackUrl(iconId)));
+        }
+        return uris;
+    }
+
+    private byte[] fetchUri(URI uri) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             HttpResponse<byte[]> response;
@@ -62,6 +104,9 @@ public class IconDownloader {
             if (status == 200) {
                 return response.body();
             }
+            if (status == 404 || status == 410) {
+                throw new IconNotFoundException("HTTP " + status + " for " + uri);
+            }
             last = new IOException("HTTP " + status + " for " + uri);
             if (status == 429 || status >= 500) {
                 if (attempt < MAX_ATTEMPTS) {
@@ -77,6 +122,20 @@ public class IconDownloader {
     String url(int iconId) {
         int folder = (iconId / 1000) * 1000;
         return "%s/i/%06d/%06d.png".formatted(baseUrl, folder, iconId);
+    }
+
+    String fallbackUrl(int iconId) {
+        int folder = (iconId / 1000) * 1000;
+        return "%s?path=ui/icon/%06d/%06d.tex&format=png"
+                .formatted(fallbackBaseUrl, folder, iconId);
+    }
+
+    private static String trimSlash(String value) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
     private static void backoff(int attempt, Integer status) throws InterruptedException {

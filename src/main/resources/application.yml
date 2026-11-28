@@ -50,6 +50,7 @@ app:
     raw-dir: data/raw
     icon-dir: data/icons
     icon-base-url: https://xivapi.com
+    icon-fallback-base-url: https://v2.xivapi.com/api/asset
     icon-concurrency: 8
     icon-limit: 0
     patch: "7.58"

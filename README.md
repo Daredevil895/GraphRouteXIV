@@ -45,18 +45,22 @@ mvn spring-boot:run -Dspring-boot.run.profiles=icons
 ```
 
 - Files go to `data/icons/{iconId}.png` (gitignored).
-- The current catalog has 26,258 distinct icon ids; expect roughly 100–150 MB of PNGs
-  (the first smoke batch averaged about 4 KB per icon).
-- Re-running the profile downloads only missing/empty files. A failed download makes the
-  process exit with code 1; successful runs exit 0.
+- The current catalog has 26,258 distinct icon ids; a full download is about **104 MB**.
+  Older icons come from XIVAPI v1; ids that v1 does not host (newer content) are fetched
+  from the XIVAPI v2 asset API automatically.
+- Re-running the profile downloads only missing/empty files. A 404 means the icon does
+  not exist upstream and is reported as `missing`, not as a failure; only real transport
+  or server errors make the process exit with code 1.
 - Settings: `app.data.icon-base-url` (default `https://xivapi.com`),
+  `app.data.icon-fallback-base-url` (default `https://v2.xivapi.com/api/asset`),
   `app.data.icon-concurrency` (8), `app.data.icon-limit` (0 = all). Env overrides:
-  `APP_DATA_ICON_BASE_URL`, `APP_DATA_ICON_CONCURRENCY`, `APP_DATA_ICON_LIMIT`.
+  `APP_DATA_ICON_BASE_URL`, `APP_DATA_ICON_FALLBACK_BASE_URL`,
+  `APP_DATA_ICON_CONCURRENCY`, `APP_DATA_ICON_LIMIT`.
   Smoke test: `APP_DATA_ICON_LIMIT=20 mvn spring-boot:run -Dspring-boot.run.profiles=icons`.
 - Icons are cached as immutable for a year and support `ETag`/`If-None-Match`.
 
-Icon images are provided by [XIVAPI](https://xivapi.com/); item data comes from
-ffxiv-datamining and Universalis. Please keep usage reasonable.
+Icon images are provided by [XIVAPI](https://xivapi.com/) (v1 and v2 assets); item data
+comes from ffxiv-datamining and Universalis. Please keep usage reasonable.
 
 - `GET /api/v1/items?q=walnut`
 - `GET /api/v1/items/5371`

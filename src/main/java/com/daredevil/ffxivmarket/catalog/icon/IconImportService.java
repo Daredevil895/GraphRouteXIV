@@ -59,11 +59,12 @@ public class IconImportService {
         Files.createDirectories(dir);
         log.info("icon import: {} distinct icon ids into {}", iconIds.size(), dir);
         if (iconIds.isEmpty()) {
-            return new Summary(0, 0, 0, 0);
+            return new Summary(0, 0, 0, 0, 0);
         }
 
         AtomicInteger downloaded = new AtomicInteger();
         AtomicInteger skipped = new AtomicInteger();
+        AtomicInteger missing = new AtomicInteger();
         AtomicInteger failed = new AtomicInteger();
         AtomicInteger processed = new AtomicInteger();
         int total = iconIds.size();
@@ -74,11 +75,11 @@ public class IconImportService {
         try {
             for (Integer iconId : iconIds) {
                 tasks.add(pool.submit(() -> {
-                    importOne(iconId, dir, downloaded, skipped, failed);
+                    importOne(iconId, dir, downloaded, skipped, missing, failed);
                     int done = processed.incrementAndGet();
                     if (done % PROGRESS_EVERY == 0 || done == total) {
-                        log.info("icon import: {}/{} (downloaded {}, skipped {}, failed {})",
-                                done, total, downloaded.get(), skipped.get(), failed.get());
+                        log.info("icon import: {}/{} (downloaded {}, skipped {}, missing {}, failed {})",
+                                done, total, downloaded.get(), skipped.get(), missing.get(), failed.get());
                     }
                 }));
             }
@@ -94,7 +95,7 @@ public class IconImportService {
             pool.shutdownNow();
         }
 
-        Summary summary = new Summary(total, downloaded.get(), skipped.get(), failed.get());
+        Summary summary = new Summary(total, downloaded.get(), skipped.get(), missing.get(), failed.get());
         log.info("icon import finished: {}", summary);
         return summary;
     }
@@ -103,6 +104,7 @@ public class IconImportService {
                            Path dir,
                            AtomicInteger downloaded,
                            AtomicInteger skipped,
+                           AtomicInteger missing,
                            AtomicInteger failed) {
         Path target = dir.resolve(iconId + ".png");
         Path temp = dir.resolve(iconId + ".png." + UUID.randomUUID() + ".tmp");
@@ -123,6 +125,10 @@ public class IconImportService {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             failed.incrementAndGet();
+        } catch (IconNotFoundException exception) {
+            // The provider has no such icon: a catalog property, not a failure.
+            missing.incrementAndGet();
+            log.debug("icon {} is not available upstream", iconId);
         } catch (Exception exception) {
             failed.incrementAndGet();
             log.warn("failed to download icon {}: {}", iconId, exception.toString());
@@ -135,7 +141,7 @@ public class IconImportService {
         }
     }
 
-    public record Summary(int total, int downloaded, int skipped, int failed) {
+    public record Summary(int total, int downloaded, int skipped, int missing, int failed) {
         public boolean ok() {
             return failed == 0;
         }
