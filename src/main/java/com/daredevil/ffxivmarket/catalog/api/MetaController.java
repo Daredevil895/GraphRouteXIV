@@ -15,6 +15,7 @@ import com.daredevil.ffxivmarket.catalog.api.dto.Dtos;
 import com.daredevil.ffxivmarket.catalog.model.Rows;
 import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
+import com.daredevil.ffxivmarket.market.MarketTax;
 import com.daredevil.ffxivmarket.optimize.PlanLimits;
 import com.daredevil.ffxivmarket.optimize.RouteCost;
 
@@ -76,6 +77,7 @@ public class MetaController {
                         RouteCost.EU_BASE,
                         RouteCost.MATERIA_BASE,
                         RouteCost.BOTH_DISCOUNT),
-                dataCenters);
+                dataCenters,
+                MarketTax.PERCENT);
     }
 }

@@ -74,7 +74,8 @@ public final class Dtos {
             Instant importedAt,
             Limits limits,
             RouteCostView routeCost,
-            List<DataCenterView> dataCenters
+            List<DataCenterView> dataCenters,
+            int marketTaxPercent
     ) {
     }
 

@@ -34,6 +34,7 @@ import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
 import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
+import com.daredevil.ffxivmarket.market.MarketTax;
 import com.daredevil.ffxivmarket.optimize.LotFilter;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
 
@@ -194,7 +195,8 @@ public class PlanService {
                 lots,
                 vendors,
                 Map.copyOf(prepared.vendorPrices()),
-                warnings(prepared));
+                warnings(prepared),
+                MarketTax.PERCENT);
     }
 
     private PreparedPlan prepare(PlanDtos.PlanRequest request) {

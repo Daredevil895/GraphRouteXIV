@@ -63,6 +63,13 @@ class MetaControllerTest {
     }
 
     @Test
+    void exposesMarketTaxPercent() throws Exception {
+        mockMvc.perform(get("/api/v1/meta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.marketTaxPercent").value(5));
+    }
+
+    @Test
     void importedAtIsTruncatedToMilliseconds() throws Exception {
         when(catalog.latestImport()).thenReturn(Optional.of(new Rows.ImportRun(
                 "7.58",

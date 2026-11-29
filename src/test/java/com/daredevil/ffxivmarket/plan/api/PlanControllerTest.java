@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.daredevil.ffxivmarket.common.ApiExceptionHandler;
+import com.daredevil.ffxivmarket.market.MarketTax;
 import com.daredevil.ffxivmarket.plan.ItemsUnavailableException;
 import com.daredevil.ffxivmarket.plan.PlanService;
 import com.daredevil.ffxivmarket.plan.UnavailableItem;
@@ -53,7 +54,8 @@ class PlanControllerTest {
                 List.of(),
                 List.of(),
                 Map.of(4868, 36L),
-                List.of()));
+                List.of(),
+                MarketTax.PERCENT));
 
         mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -65,6 +67,7 @@ class PlanControllerTest {
                 .andExpect(jsonPath("$.maxMoves").value(4))
                 .andExpect(jsonPath("$.marketDataAsOf").value("2026-11-26T23:55:00Z"))
                 .andExpect(jsonPath("$.vendorPrices.4868").value(36))
+                .andExpect(jsonPath("$.marketTaxPercent").value(5))
                 .andExpect(jsonPath("$.items[0].iconId").value(21003))
                 .andExpect(jsonPath("$.items[0].iconUrl").value("/api/v1/icons/21003.png"))
                 .andExpect(jsonPath("$.recipes[0].canHq").value(false));

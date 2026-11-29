@@ -116,7 +116,8 @@ public final class PlanDtos {
             List<LotModel> lots,
             List<VendorModel> vendors,
             Map<Integer, Long> vendorPrices,
-            List<String> warnings
+            List<String> warnings,
+            int marketTaxPercent
     ) {
     }
 }
