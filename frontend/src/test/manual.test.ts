@@ -11,7 +11,9 @@ import {
   estimateBuyForPlan,
   estimateCraftCost,
   seedManualChoices,
+  storeComparison,
   type ManualBuyContext,
+  type ManualComparisonState,
   type ManualTargetInput,
 } from '../lib/manual'
 
@@ -542,5 +544,63 @@ describe('plan-pinned quick prices', () => {
 
     // The cycle is cut and the buy of 2000 breaks it: 70 + 3 tax.
     expect(estimateCraftCost(cyclic, 2000, false, 1, {}, buyContext(['Omega']))).toBe(73)
+  })
+})
+
+describe('storeComparison', () => {
+  const stored: ManualComparisonState = {
+    signature: 'old',
+    map: {
+      '100:NQ': { buy: 10, craft: 20 },
+      '200:NQ': { buy: 30, craft: null },
+    },
+  }
+
+  it('replaces the map when the signature changes', () => {
+    const next = storeComparison(stored, 'new', '300:NQ', { buy: 40, craft: 50 })
+
+    expect(next).toEqual({
+      signature: 'new',
+      map: { '300:NQ': { buy: 40, craft: 50 } },
+    })
+    // The previous state is left untouched.
+    expect(stored.map['100:NQ']).toEqual({ buy: 10, craft: 20 })
+  })
+
+  it('starts a map from the first result when no signature was stored yet', () => {
+    const next = storeComparison(
+      { signature: null, map: {} },
+      'first',
+      '100:NQ',
+      { buy: 1, craft: null },
+    )
+
+    expect(next).toEqual({ signature: 'first', map: { '100:NQ': { buy: 1, craft: null } } })
+  })
+
+  it('merges results for the same signature', () => {
+    const next = storeComparison(stored, 'old', '300:NQ', {
+      buy: 40,
+      craft: null,
+      error: 'infeasible',
+    })
+
+    expect(next).toEqual({
+      signature: 'old',
+      map: {
+        '100:NQ': { buy: 10, craft: 20 },
+        '200:NQ': { buy: 30, craft: null },
+        '300:NQ': { buy: 40, craft: null, error: 'infeasible' },
+      },
+    })
+    // New map object, previous one not mutated.
+    expect(stored.map['300:NQ']).toBeUndefined()
+  })
+
+  it('overwrites the same key within the same signature', () => {
+    const next = storeComparison(stored, 'old', '100:NQ', { buy: 11, craft: 22 })
+
+    expect(next.map['100:NQ']).toEqual({ buy: 11, craft: 22 })
+    expect(Object.keys(next.map)).toEqual(['100:NQ', '200:NQ'])
   })
 })

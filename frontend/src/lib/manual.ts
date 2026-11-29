@@ -35,6 +35,30 @@ export interface ManualComparison {
   error?: string
 }
 
+/** Exact comparisons keyed by node, pinned to the inputs they were solved for. */
+export interface ManualComparisonState {
+  signature: string | null
+  map: Record<string, ManualComparison>
+}
+
+/**
+ * Stores a freshly solved comparison under its own input signature. A different
+ * signature starts a new map (the previous values describe other inputs, so
+ * they must not leak into it); the same signature merges. The render-time
+ * signature check still hides results whose inputs changed mid-solve.
+ */
+export function storeComparison(
+  current: ManualComparisonState,
+  signature: string,
+  key: string,
+  result: ManualComparison,
+): ManualComparisonState {
+  if (current.signature === signature) {
+    return { signature, map: { ...current.map, [key]: result } }
+  }
+  return { signature, map: { [key]: result } }
+}
+
 /** Price estimate for the required quantity in the selected Pareto plan worlds. */
 export interface BuyEstimate {
   /** Total cost for the required quantity, or null when supply is insufficient. */

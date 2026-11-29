@@ -371,6 +371,97 @@ describe('planner store manual choices', () => {
     expect(usePlannerStore.getState().manualComparing).toBe(false)
   })
 
+  it('keeps the feasible side when the other scenario is infeasible', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker)
+      .mockResolvedValueOnce({
+        plans: [manualPlan],
+        truncated: false,
+        cancelled: false,
+        elapsedMs: 0,
+        pricesAsOf: model.pricesAsOf,
+        warnings: [],
+      } satisfies WorkerSolveResult)
+      .mockResolvedValueOnce({
+        plans: [],
+        truncated: false,
+        cancelled: false,
+        elapsedMs: 0,
+        pricesAsOf: model.pricesAsOf,
+        warnings: [],
+      } satisfies WorkerSolveResult)
+
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+    })
+
+    const result = await usePlannerStore
+      .getState()
+      .compareManual(manualTarget.itemId, false)
+
+    expect(result.buy).toBe(manualPlan.totalCost)
+    expect(result.craft).toBeNull()
+    expect(result.error).toBeUndefined()
+    expect(usePlannerStore.getState().manualComparing).toBe(false)
+  })
+
+  it('reports infeasible only when every scenario is infeasible', async () => {
+    const model = manualModel()
+    const infeasible: WorkerSolveResult = {
+      plans: [],
+      truncated: false,
+      cancelled: false,
+      elapsedMs: 0,
+      pricesAsOf: model.pricesAsOf,
+      warnings: [],
+    }
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(infeasible)
+
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+    })
+
+    const result = await usePlannerStore
+      .getState()
+      .compareManual(manualTarget.itemId, false)
+
+    expect(result.buy).toBeNull()
+    expect(result.craft).toBeNull()
+    expect(result.error).toBe('infeasible')
+    expect(usePlannerStore.getState().manualComparing).toBe(false)
+  })
+
+  it('reports a technical failure and clears the busy flag', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockRejectedValue(new Error('network down'))
+
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+    })
+
+    const result = await usePlannerStore
+      .getState()
+      .compareManual(manualTarget.itemId, false)
+
+    expect(result).toEqual({ buy: null, craft: null, error: 'network down' })
+    expect(solveInWorker).not.toHaveBeenCalled()
+    expect(usePlannerStore.getState().manualComparing).toBe(false)
+  })
+
   it('does not schedule any recalculation when a quality override changes', () => {
     const model = manualModel()
     usePlannerStore.setState({

@@ -10,8 +10,10 @@ import {
   buildManualTree,
   estimateBuyForPlan,
   estimateCraftCost,
+  storeComparison,
   type ManualBuyContext,
   type ManualComparison,
+  type ManualComparisonState,
   type ManualMode,
   type ManualNode,
 } from '../../lib/manual'
@@ -206,10 +208,10 @@ export function ManualPanel() {
   const compareManual = usePlannerStore((store) => store.compareManual)
   const manualComparing = usePlannerStore((store) => store.manualComparing)
 
-  const [comparisonState, setComparisonState] = useState<{
-    signature: string | null
-    map: Record<string, ManualComparison>
-  }>({ signature: null, map: {} })
+  const [comparisonState, setComparisonState] = useState<ManualComparisonState>({
+    signature: null,
+    map: {},
+  })
   const [pendingKey, setPendingKey] = useState<string | null>(null)
 
   const plan = plans[selectedPlan] ?? plans[0]
@@ -322,13 +324,11 @@ export function ManualPanel() {
     setPendingKey(key)
     try {
       const result = await compareManual(node.itemId, node.hq)
-      setComparisonState((current) => {
-        // Drop a result that finished after the inputs changed.
-        if (current.signature !== null && current.signature !== signature) {
-          return current
-        }
-        return { signature, map: { ...current.map, [key]: result } }
-      })
+      // Always keep the fresh result for its own signature: a different
+      // signature replaces the map, so old numbers never survive a switch.
+      // Results for inputs that changed mid-solve stay hidden by the
+      // render-time signature filter.
+      setComparisonState((current) => storeComparison(current, signature, key, result))
     } finally {
       setPendingKey(null)
     }

@@ -782,8 +782,14 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     set({ manualComparing: true })
 
     const result: ManualComparison = { buy: null, craft: null }
+    // A thrown error or a cancelled solve is a technical failure; an empty plan
+    // list only means that scenario has no feasible plan.
     let failure: string | undefined
-    let failures = 0
+    let technicalFailures = 0
+    let infeasibleScenarios = 0
+    const modes: ManualMode[] = canCraft(state.model, itemId, hq)
+      ? ['BUY', 'CRAFT']
+      : ['BUY']
 
     try {
       const base = buildPlanRequest({
@@ -797,14 +803,10 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         model: state.model,
         plan: state.plans[state.selectedPlan] ?? state.plans[0] ?? null,
       })
-      const modes: ManualMode[] = canCraft(state.model, itemId, hq)
-        ? ['BUY', 'CRAFT']
-        : ['BUY']
 
       // The worker accepts one solve at a time; run the two scenario solves
       // sequentially and never touch the main plan state.
       for (const mode of modes) {
-        let sideSucceeded = false
         try {
           if (!(await waitForIdleSolver())) {
             throw new Error('solver busy')
@@ -822,7 +824,10 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
           })
           if (outcome.cancelled) {
             failure = 'cancelled'
-          } else if (outcome.plans.length > 0) {
+            technicalFailures += 1
+          } else if (outcome.plans.length === 0) {
+            infeasibleScenarios += 1
+          } else {
             const cheapest = outcome.plans.reduce(
               (min, plan) => Math.min(min, plan.totalCost),
               Number.POSITIVE_INFINITY,
@@ -833,14 +838,14 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
               } else {
                 result.craft = cheapest
               }
-              sideSucceeded = true
+            } else {
+              failure = 'incomplete'
+              technicalFailures += 1
             }
           }
         } catch (caught) {
           failure = caught instanceof Error ? caught.message : 'error'
-        }
-        if (!sideSucceeded) {
-          failures += 1
+          technicalFailures += 1
         }
       }
     } finally {
@@ -850,8 +855,12 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
       }
     }
 
-    if (failures > 0) {
+    if (technicalFailures > 0) {
+      // Hard failure: no trustworthy number for at least one scenario.
       result.error = failure ?? 'incomplete'
+    } else if (infeasibleScenarios === modes.length) {
+      // Only "no feasible plan" answers: the comparison found nothing to show.
+      result.error = 'infeasible'
     }
     return result
   },
