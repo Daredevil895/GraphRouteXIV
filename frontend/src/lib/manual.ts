@@ -35,6 +35,25 @@ export interface ManualComparison {
   error?: string
 }
 
+/** Price estimate for the required quantity in the selected Pareto plan worlds. */
+export interface BuyEstimate {
+  /** Total cost for the required quantity, or null when supply is insufficient. */
+  total: number | null
+  /** Average price per unit (total / required quantity). */
+  unit: number | null
+  /** True when some lots had to be taken outside the plan's worlds. */
+  outsideWorlds: boolean
+  /** World names actually used for the estimate. */
+  worlds: string[]
+}
+
+/** Context that pins quick estimates to the selected plan's worlds. */
+export interface ManualBuyContext {
+  plan: PlanOption
+  homeWorldName: string | null
+  includeVendors: boolean
+}
+
 export interface ManualSeed {
   targetLocks: Record<number, ManualMode>
   choices: Record<number, ManualMode>
@@ -266,6 +285,27 @@ export function seedManualChoices(
   return { targetLocks, choices }
 }
 
+/** A finite price; zero is allowed, negatives and NaN/Infinity are not. */
+function usablePrice(price: number): boolean {
+  return Number.isFinite(price) && price >= 0
+}
+
+/** Whole, non-negative market-lot units. Malformed quantities supply nothing. */
+function lotQuantity(quantity: number): number {
+  if (!Number.isFinite(quantity)) {
+    return 0
+  }
+  return Math.max(0, Math.floor(quantity))
+}
+
+/** Positive whole units to buy; malformed or non-positive input demands one. */
+function requiredUnits(quantity: number): number {
+  if (!Number.isFinite(quantity)) {
+    return 1
+  }
+  return Math.max(1, Math.ceil(quantity))
+}
+
 /**
  * Cheapest effective unit price for a SKU; `null` when neither lots nor
  * vendors supply it. Market lots include the configured tax; the tax is
@@ -280,7 +320,7 @@ export function estimateBuy(
   let cheapest: number | null = null
   const marketTaxPercent = resolveMarketTaxPercent(model.marketTaxPercent)
   const consider = (price: number, taxed: boolean) => {
-    if (!Number.isFinite(price) || price < 0) {
+    if (!usablePrice(price)) {
       return
     }
     const effective = taxed ? price + marketTaxFor(price, marketTaxPercent) : price
@@ -288,7 +328,7 @@ export function estimateBuy(
   }
 
   for (const lot of model.lots) {
-    if (lot.itemId === itemId && lot.hq === hq) {
+    if (lot.itemId === itemId && lot.hq === hq && lotQuantity(lot.quantity) > 0) {
       consider(lot.pricePerUnit, true)
     }
   }
@@ -308,6 +348,183 @@ export function estimateBuy(
   return cheapest
 }
 
+/** Cheapest NPC vendor price for an NQ item, or null. Vendors are untaxed. */
+function cheapestVendorPrice(model: PlanModelResponse, itemId: number): number | null {
+  let cheapest: number | null = null
+  const consider = (price: number) => {
+    if (!usablePrice(price)) {
+      return
+    }
+    cheapest = cheapest === null ? price : Math.min(cheapest, price)
+  }
+  const fromMap = model.vendorPrices?.[String(itemId)]
+  if (typeof fromMap === 'number') {
+    consider(fromMap)
+  }
+  for (const vendor of model.vendors) {
+    if (vendor.itemId === itemId) {
+      consider(vendor.price)
+    }
+  }
+  return cheapest
+}
+
+function planWorldIds(
+  model: PlanModelResponse,
+  plan: PlanOption,
+  homeWorldName: string | null,
+): Set<number> {
+  const names = new Set<string>(plan.worlds ?? [])
+  if (homeWorldName) {
+    names.add(homeWorldName)
+  }
+  const ids = new Set<number>()
+  for (const world of model.worlds) {
+    if (names.has(world.name)) {
+      ids.add(world.id)
+    }
+  }
+  // A plan with no resolvable visited worlds is a home-world-only plan.
+  if (ids.size === 0) {
+    const home = model.worlds.find((world) => world.id === model.homeWorldId)
+    if (home) {
+      ids.add(home.id)
+    }
+  }
+  return ids
+}
+
+/** One whole market lot, priced for a line including the market tax. */
+interface LotTake {
+  worldId: number
+  quantity: number
+  cost: number
+  unit: number
+}
+
+/**
+ * Usable lots for a SKU, priced per whole line (the solver cannot split a lot)
+ * and ordered by effective unit price. Ties fall back to line cost, world and
+ * size so the selection is deterministic for a given model.
+ */
+function planLotTakes(
+  model: PlanModelResponse,
+  itemId: number,
+  hq: boolean,
+  percent: number,
+): LotTake[] {
+  const takes: LotTake[] = []
+  for (const lot of model.lots) {
+    if (lot.itemId !== itemId || lot.hq !== hq) {
+      continue
+    }
+    const quantity = lotQuantity(lot.quantity)
+    if (quantity <= 0 || !usablePrice(lot.pricePerUnit)) {
+      continue
+    }
+    const lineTotal = lot.pricePerUnit * quantity
+    if (!Number.isFinite(lineTotal) || lineTotal < 0) {
+      continue
+    }
+    const cost = lineTotal + marketTaxFor(lineTotal, percent)
+    if (!Number.isFinite(cost) || cost < 0) {
+      continue
+    }
+    takes.push({ worldId: lot.worldId, quantity, cost, unit: cost / quantity })
+  }
+  takes.sort(
+    (left, right) =>
+      left.unit - right.unit ||
+      left.cost - right.cost ||
+      left.worldId - right.worldId ||
+      right.quantity - left.quantity,
+  )
+  return takes
+}
+
+/**
+ * Cost of buying the required quantity using the selected plan's worlds first.
+ * Whole market lots are taken (the solver cannot split a lot), so the total can
+ * exceed `unitPrice * quantity`. If the plan's worlds cannot cover the quantity,
+ * lots from other worlds are used and `outsideWorlds` is set. NPC vendors are an
+ * unlimited, untaxed fallback for NQ when enabled. When nothing can cover the
+ * quantity the total is `null`; `worlds` still reports the worlds that were used
+ * before the estimate failed.
+ */
+export function estimateBuyForPlan(
+  model: PlanModelResponse,
+  itemId: number,
+  hq: boolean,
+  quantity: number,
+  context: ManualBuyContext,
+): BuyEstimate {
+  const needed = requiredUnits(quantity)
+  const percent = resolveMarketTaxPercent(model.marketTaxPercent)
+  const worldIds = planWorldIds(model, context.plan, context.homeWorldName)
+  const worldNames = new Map(model.worlds.map((world) => [world.id, world.name]))
+  const lots = planLotTakes(model, itemId, hq, percent)
+
+  const chosen: LotTake[] = []
+  let remaining = needed
+  let outsideWorlds = false
+
+  const take = (entries: readonly LotTake[], outside: boolean) => {
+    for (const entry of entries) {
+      if (remaining <= 0) {
+        return
+      }
+      chosen.push(entry)
+      remaining = Math.max(0, remaining - entry.quantity)
+      if (outside) {
+        outsideWorlds = true
+      }
+    }
+  }
+
+  // Plan worlds (and the home world) win even when another world is cheaper.
+  take(
+    lots.filter((entry) => worldIds.has(entry.worldId)),
+    false,
+  )
+  if (remaining > 0) {
+    take(
+      lots.filter((entry) => !worldIds.has(entry.worldId)),
+      true,
+    )
+  }
+
+  let total = chosen.reduce((sum, entry) => sum + entry.cost, 0)
+  let vendorUsed = false
+  if (remaining > 0 && context.includeVendors && !hq) {
+    const vendor = cheapestVendorPrice(model, itemId)
+    if (vendor !== null) {
+      total += vendor * remaining
+      remaining = 0
+      vendorUsed = true
+    }
+  }
+
+  const usedWorlds = [
+    ...new Set(
+      chosen.map((entry) => worldNames.get(entry.worldId) ?? String(entry.worldId)),
+    ),
+  ]
+  if (vendorUsed) {
+    usedWorlds.push('NPC')
+  }
+
+  if (remaining > 0 || !Number.isFinite(total) || total < 0) {
+    return { total: null, unit: null, outsideWorlds, worlds: usedWorlds }
+  }
+
+  return {
+    total,
+    unit: total / needed,
+    outsideWorlds,
+    worlds: usedWorlds,
+  }
+}
+
 function minNullable(values: Array<number | null>): number | null {
   let result: number | null = null
   for (const value of values) {
@@ -323,6 +540,12 @@ function craftCostKey(itemId: number, hq: boolean, quantity: number): string {
   return `${itemId}:${hq ? 'HQ' : 'NQ'}:${quantity}`
 }
 
+interface CraftCostResult {
+  cost: number | null
+  /** True when a cycle or depth guard truncated a branch. */
+  cut: boolean
+}
+
 function craftCost(
   model: PlanModelResponse,
   itemId: number,
@@ -330,61 +553,98 @@ function craftCost(
   quantity: number,
   qualityOverrides: Record<number, Quality>,
   depth: number,
-  stack: Set<number>,
-  memo: Map<string, number>,
-): number | null {
-  if (depth > MAX_DEPTH || stack.has(itemId)) {
-    return null
-  }
-  const key = craftCostKey(itemId, hq, quantity)
-  const cached = memo.get(key)
-  if (cached !== undefined) {
-    return cached
+  stack: Set<string>,
+  memo: Map<string, number | null>,
+  buyContext?: ManualBuyContext,
+): CraftCostResult {
+  if (depth > MAX_DEPTH) {
+    return { cost: null, cut: true }
   }
 
-  const recipe = findRecipe(model, itemId, hq)
+  const nodeKey = `${itemId}:${hq ? 'HQ' : 'NQ'}`
+  if (stack.has(nodeKey)) {
+    return { cost: null, cut: true }
+  }
+
+  const needed = requiredUnits(quantity)
+  const key = craftCostKey(itemId, hq, needed)
+  if (memo.has(key)) {
+    return { cost: memo.get(key) ?? null, cut: false }
+  }
+
+  // The plan pins recipe selection too, so the estimate follows the same plan.
+  const recipe = findRecipe(model, itemId, hq, buyContext?.plan)
   if (!recipe) {
-    return null
+    return { cost: null, cut: false }
   }
 
-  stack.add(itemId)
-  const runs = Math.max(1, Math.ceil(quantity / Math.max(1, recipe.yield)))
+  stack.add(nodeKey)
+  const runs = Math.max(1, Math.ceil(needed / Math.max(1, recipe.yield)))
   let total = 0
+  let cut = false
 
   for (const ingredient of recipe.ingredients) {
-    const needed = ingredient.amount * runs
+    const amount = requiredUnits(ingredient.amount)
+    const ingredientNeeded = amount * runs
     const ingredientHq = qualityOverrides[ingredient.itemId] === 'HQ'
-    const unit = estimateBuy(model, ingredient.itemId, ingredientHq)
-    const buyCost = unit === null ? null : unit * needed
+
+    let buyCost: number | null
+    if (buyContext) {
+      buyCost = estimateBuyForPlan(
+        model,
+        ingredient.itemId,
+        ingredientHq,
+        ingredientNeeded,
+        buyContext,
+      ).total
+    } else {
+      const unit = estimateBuy(model, ingredient.itemId, ingredientHq)
+      buyCost = unit === null ? null : unit * ingredientNeeded
+    }
+
     const subCraft = craftCost(
       model,
       ingredient.itemId,
       ingredientHq,
-      needed,
+      ingredientNeeded,
       qualityOverrides,
       depth + 1,
       stack,
       memo,
+      buyContext,
     )
-    const best = minNullable([buyCost, subCraft])
+    cut = cut || subCraft.cut
+
+    const best = minNullable([buyCost, subCraft.cost])
     if (best === null) {
-      stack.delete(itemId)
-      return null
+      stack.delete(nodeKey)
+      return { cost: null, cut }
     }
     total += best
   }
 
-  stack.delete(itemId)
-  // Only concrete results are memoised: a null may depend on the cycle stack.
-  memo.set(key, total)
-  return total
+  stack.delete(nodeKey)
+
+  if (!Number.isFinite(total) || total < 0) {
+    return { cost: null, cut }
+  }
+
+  // A cut branch makes the value path-dependent (it depended on the cycle
+  // stack or depth limit), so only clean results may be reused.
+  if (!cut) {
+    memo.set(key, total)
+  }
+  return { cost: total, cut }
 }
 
 /**
- * Quick recursive estimate of crafting the requested quantity. Market buys are
- * priced through {@link estimateBuy}, so they include the same approximate
- * per-unit market tax; NPC vendor buys do not. Results are memoised per call so
- * diamond-shaped recipes do not explode exponentially.
+ * Quick recursive estimate of crafting the requested quantity. Without a
+ * `buyContext`, market buys are priced through {@link estimateBuy} (cheapest
+ * unit price plus the approximate per-unit market tax) and NPC vendor buys stay
+ * untaxed. With a `buyContext`, every ingredient is instead priced through
+ * {@link estimateBuyForPlan}, so the whole tree follows the selected plan's
+ * worlds and whole-lot rules. Results are memoised per call so diamond-shaped
+ * recipes do not explode exponentially; cycle and depth guards are preserved.
  */
 export function estimateCraftCost(
   model: PlanModelResponse,
@@ -392,7 +652,7 @@ export function estimateCraftCost(
   hq: boolean,
   quantity: number,
   qualityOverrides: Record<number, Quality>,
-  depth = 0,
+  buyContext?: ManualBuyContext,
 ): number | null {
   return craftCost(
     model,
@@ -400,8 +660,9 @@ export function estimateCraftCost(
     hq,
     quantity,
     qualityOverrides,
-    depth,
+    0,
     new Set(),
     new Map(),
-  )
+    buyContext,
+  ).cost
 }

@@ -36,8 +36,8 @@ your browser.
 The backend is a small Spring Boot service. It reads the game catalogue from
 PostgreSQL, fetches current market listings from Universalis, and returns a
 prepared pricing/recipe model. The **plan itself is solved in the browser**
-with HiGHS compiled to WebAssembly. There is no server-side solver and no
-external account.
+with HiGHS compiled to WebAssembly, in a single thread (no parallel solving).
+There is no server-side solver and no external account.
 
 ## Requirements
 
@@ -138,16 +138,19 @@ backend on port 8080.
 7. Compare the **Pareto plans**, open the **craft tree**, and use the
    **shopping checklist** while buying.
 
-Prices are cached for five minutes. Use **“Refresh prices”** to fetch fresh
-market data; there is no automatic background refresh.
+Nothing is recalculated by itself: after changing targets, settings or manual
+choices, press **Recalculate** (on the first run, **“Calculate plan”**).
+Prices are cached for five minutes and never refresh automatically — press
+**“Refresh prices”** to fetch fresh market data.
 
 ### Manual mode
 
 Manual mode shows only the target and its direct sub-crafts (levels 1–2).
 For each node you can choose **Craft** or **Buy**; deeper ingredients are
-decided by the solver. When you change a choice, the plan recalculates after
-a short pause. A quick estimate is shown immediately; **“What if”** runs an
-exact comparison between crafting and buying that node.
+decided by the solver. Changing a choice does not recalculate anything —
+press **Recalculate** to rebuild the plan. A quick estimate is shown
+immediately; **“What if”** runs an exact comparison between crafting and
+buying that node.
 
 ## Configuration
 

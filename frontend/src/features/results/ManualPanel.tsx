@@ -8,8 +8,9 @@ import { useItemIcons } from '../../hooks/useItemIcons'
 import { formatGil } from '../../lib/format'
 import {
   buildManualTree,
-  estimateBuy,
+  estimateBuyForPlan,
   estimateCraftCost,
+  type ManualBuyContext,
   type ManualComparison,
   type ManualMode,
   type ManualNode,
@@ -94,17 +95,42 @@ interface CostLineProps {
   buy: number | null
   craft: number | null
   cheaper: 'BUY' | 'CRAFT' | null
+  /** Average price per unit of the quick buy estimate (tooltip detail). */
+  buyUnit: number | null
+  /** Worlds actually used by the quick buy estimate (tooltip detail). */
+  buyWorlds: string[]
+  /** True when part of the buy came from outside the selected plan's worlds. */
+  buyOutsideWorlds: boolean
 }
 
-function CostLine({ buy, craft, cheaper }: CostLineProps) {
+function CostLine({ buy, craft, cheaper, buyUnit, buyWorlds, buyOutsideWorlds }: CostLineProps) {
   const { t, i18n } = useTranslation()
   const gil = (value: number | null) =>
     value === null ? t('common.dash') : formatGil(value, i18n.language, t('common.gil'))
 
+  // Compact one-line value: the details live in the tooltip, not in the row.
+  const buyTitle =
+    buy !== null && buyUnit !== null
+      ? t('manual.buyHint', {
+          unit: formatGil(buyUnit, i18n.language, t('common.gil')),
+          worlds: buyWorlds.length > 0 ? buyWorlds.join(', ') : t('common.dash'),
+        })
+      : undefined
+  const outside = buy !== null && buyOutsideWorlds
+
   return (
     <div className={styles.costs}>
       <span className={cheaper === 'BUY' ? styles.cheaper : styles.cost}>
-        {t('manual.buyCost')}: {gil(buy)}
+        {t('manual.buyCost')}:{' '}
+        <span className={styles.buyValue} title={buyTitle}>
+          {gil(buy)}
+          {outside ? (
+            <span className={styles.outsideMark} title={t('manual.outsideWorlds')}>
+              <span aria-hidden="true">*</span>
+              <span className="srOnly">{t('manual.outsideWorlds')}</span>
+            </span>
+          ) : null}
+        </span>
         {cheaper === 'BUY' ? (
           <span className={styles.cheaperMark}>{t('manual.cheaper')}</span>
         ) : null}
@@ -123,11 +149,25 @@ function quickCosts(
   model: PlanModelResponse,
   node: ManualNode,
   qualityOverrides: Record<number, Quality>,
+  buyContext: ManualBuyContext,
 ): CostLineProps {
-  const unit = estimateBuy(model, node.itemId, node.hq)
-  const buy = unit === null ? null : unit * node.requiredQuantity
+  const estimate = estimateBuyForPlan(
+    model,
+    node.itemId,
+    node.hq,
+    node.requiredQuantity,
+    buyContext,
+  )
+  const buy = estimate.total
   const craft = node.craftable
-    ? estimateCraftCost(model, node.itemId, node.hq, node.requiredQuantity, qualityOverrides)
+    ? estimateCraftCost(
+        model,
+        node.itemId,
+        node.hq,
+        node.requiredQuantity,
+        qualityOverrides,
+        buyContext,
+      )
     : null
   const cheaper =
     buy !== null && craft !== null && buy !== craft
@@ -135,7 +175,14 @@ function quickCosts(
         ? 'BUY'
         : 'CRAFT'
       : null
-  return { buy, craft, cheaper }
+  return {
+    buy,
+    craft,
+    cheaper,
+    buyUnit: estimate.unit,
+    buyWorlds: estimate.worlds,
+    buyOutsideWorlds: estimate.outsideWorlds,
+  }
 }
 
 function nodeKey(node: ManualNode): string {
@@ -150,6 +197,7 @@ export function ManualPanel() {
   const plans = usePlannerStore((store) => store.plans)
   const selectedPlan = usePlannerStore((store) => store.selectedPlan)
   const targets = usePlannerStore((store) => store.targets)
+  const includeVendors = usePlannerStore((store) => store.includeVendors)
   const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
   const manualChoices = usePlannerStore((store) => store.manualChoices)
   const setLock = usePlannerStore((store) => store.setLock)
@@ -174,6 +222,16 @@ export function ManualPanel() {
         ? buildManualTree(pricingSource, plan, targets, qualityOverrides, manualChoices)
         : [],
     [pricingSource, plan, targets, qualityOverrides, manualChoices],
+  )
+
+  // Quick estimates follow the selected Pareto plan: its worlds plus home.
+  const homeWorldName = pricingSource
+    ? (pricingSource.worlds.find((world) => world.id === pricingSource.homeWorldId)?.name ??
+      null)
+    : null
+  const buyContext = useMemo<ManualBuyContext | undefined>(
+    () => (plan ? { plan, homeWorldName, includeVendors } : undefined),
+    [plan, homeWorldName, includeVendors],
   )
 
   // Signature deliberately excludes manualChoices: changing a toggle keeps the
@@ -229,17 +287,17 @@ export function ManualPanel() {
 
   const costs = useMemo(() => {
     const map = new Map<ManualNode, CostLineProps>()
-    if (!pricingSource) {
+    if (!pricingSource || !buyContext) {
       return map
     }
     for (const node of tree) {
-      map.set(node, quickCosts(pricingSource, node, qualityOverrides))
+      map.set(node, quickCosts(pricingSource, node, qualityOverrides, buyContext))
       for (const child of node.children) {
-        map.set(child, quickCosts(pricingSource, child, qualityOverrides))
+        map.set(child, quickCosts(pricingSource, child, qualityOverrides, buyContext))
       }
     }
     return map
-  }, [pricingSource, tree, qualityOverrides])
+  }, [pricingSource, buyContext, tree, qualityOverrides])
 
   const icons = useItemIcons(
     tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)]),
@@ -285,7 +343,14 @@ export function ManualPanel() {
   }
 
   const costFor = (node: ManualNode): CostLineProps =>
-    costs.get(node) ?? { buy: null, craft: null, cheaper: null }
+    costs.get(node) ?? {
+      buy: null,
+      craft: null,
+      cheaper: null,
+      buyUnit: null,
+      buyWorlds: [],
+      buyOutsideWorlds: false,
+    }
 
   const notice = (node: ManualNode) => {
     if (node.craftUnavailableBecauseHq) {
@@ -309,7 +374,12 @@ export function ManualPanel() {
           </h2>
           <p className="hint">{t('manual.hint')}</p>
         </div>
-        <button type="button" className="btn" onClick={reset} disabled={manualComparing}>
+        <button
+          type="button"
+          className={`btn ${styles.reset}`}
+          onClick={reset}
+          disabled={manualComparing}
+        >
           {t('manual.reset')}
         </button>
       </div>
@@ -350,58 +420,55 @@ export function ManualPanel() {
                 onCompare={() => void runCompare(node)}
               />
 
-              <CostLine
-                buy={nodeCosts.buy}
-                craft={nodeCosts.craft}
-                cheaper={nodeCosts.cheaper}
-              />
+              <CostLine {...nodeCosts} />
 
               {node.children.length > 0 ? (
-                <ul className={styles.children}>
-                  {node.children.map((child, index) => {
-                    const childIcon = icons.get(child.itemId)
-                    const childCosts = costFor(child)
-                    return (
-                      <li key={`${nodeKey(child)}-${index}`} className={styles.child}>
-                        <div className={styles.row}>
-                          <span className={styles.itemCell}>
-                            {childIcon ? <ItemIcon src={childIcon} size={28} /> : null}
-                            <span className={styles.itemText}>
-                              <span className={styles.itemName}>
-                                {child.name}
-                                <QualityBadge hq={child.hq} />
-                              </span>
-                              <span className={styles.quantity}>
-                                {t('manual.quantity', { count: child.requiredQuantity })}
+                <details className={styles.subcrafts}>
+                  <summary className={styles.subcraftsSummary}>
+                    {t('manual.subcrafts', { count: node.children.length })}
+                  </summary>
+                  <ul className={styles.children}>
+                    {node.children.map((child, index) => {
+                      const childIcon = icons.get(child.itemId)
+                      const childCosts = costFor(child)
+                      return (
+                        <li key={`${nodeKey(child)}-${index}`} className={styles.child}>
+                          <div className={styles.row}>
+                            <span className={styles.itemCell}>
+                              {childIcon ? <ItemIcon src={childIcon} size={28} /> : null}
+                              <span className={styles.itemText}>
+                                <span className={styles.itemName}>
+                                  {child.name}
+                                  <QualityBadge hq={child.hq} />
+                                </span>
+                                <span className={styles.quantity}>
+                                  {t('manual.quantity', { count: child.requiredQuantity })}
+                                </span>
                               </span>
                             </span>
-                          </span>
-                          <ModeToggle
-                            mode={child.mode}
-                            craftable={child.craftable}
-                            label={child.name}
-                            onChange={(mode) => setManualChoice(child.itemId, mode)}
+                            <ModeToggle
+                              mode={child.mode}
+                              craftable={child.craftable}
+                              label={child.name}
+                              onChange={(mode) => setManualChoice(child.itemId, mode)}
+                            />
+                          </div>
+
+                          {notice(child)}
+
+                          <CostLine {...childCosts} />
+
+                          <NodeActions
+                            comparison={comparisonFor(child)}
+                            busy={isBusy(child)}
+                            disabled={manualComparing || pendingKey !== null}
+                            onCompare={() => void runCompare(child)}
                           />
-                        </div>
-
-                        {notice(child)}
-
-                        <CostLine
-                          buy={childCosts.buy}
-                          craft={childCosts.craft}
-                          cheaper={childCosts.cheaper}
-                        />
-
-                        <NodeActions
-                          comparison={comparisonFor(child)}
-                          busy={isBusy(child)}
-                          disabled={manualComparing || pendingKey !== null}
-                          onCompare={() => void runCompare(child)}
-                        />
-                      </li>
-                    )
-                  })}
-                </ul>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </details>
               ) : null}
             </li>
           )

@@ -63,13 +63,63 @@
   background: var(--bg-raised);
 }
 
-.prices {
+.strategyList {
   display: flex;
   flex-direction: column;
+  gap: 3px;
+}
+
+.strategyOption {
+  display: flex;
   align-items: flex-start;
-  gap: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  gap: 8px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.strategyOption:hover {
+  background: var(--bg-hover);
+}
+
+.strategyOptionActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.strategyOption:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.strategyRadio {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.strategyText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.strategyTitle {
+  font-size: calc(13px * var(--font-scale));
+}
+
+.strategyDesc {
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.35;
+  color: var(--text-dim);
 }
 
 .actions {
@@ -93,49 +143,8 @@
   margin-top: 8px;
 }
 
-.materials {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-raised);
-}
-
-.materialsSummary {
-  cursor: pointer;
-  font-size: calc(12.5px * var(--font-scale));
-  font-weight: 600;
-}
-
-.materialList {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 240px;
-  margin: 8px 0 0;
-  padding: 0 2px 0 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.materialRow {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 2px;
-  font-size: calc(12.5px * var(--font-scale));
-  cursor: pointer;
-}
-
-.materialRow input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.materialsActions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
+.solverNote {
+  margin-top: 3px;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-dim);
 }

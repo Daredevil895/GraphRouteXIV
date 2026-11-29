@@ -79,7 +79,7 @@ test('TARGET_ONLY missing items offers a craft fallback', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('searchbox').fill('walnut')
   await page.getByRole('button', { name: 'Add Walnut Lumber' }).click()
-  await page.getByLabel('Craft strategy').selectOption('TARGET_ONLY')
+  await page.getByRole('radio', { name: /Target only/ }).check()
   await page.getByRole('button', { name: 'Calculate plan' }).click()
 
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })

@@ -8,8 +8,10 @@ import type {
 import {
   buildManualTree,
   estimateBuy,
+  estimateBuyForPlan,
   estimateCraftCost,
   seedManualChoices,
+  type ManualBuyContext,
   type ManualTargetInput,
 } from '../lib/manual'
 
@@ -99,6 +101,42 @@ const target: ManualTargetInput = {
   quantity: 3,
   lock: 'AUTO',
   quality: 'HQ',
+}
+
+const WORLDS: PlanModelResponse['worlds'] = [
+  { id: 39, name: 'Omega', dataCenterId: 'EU', physicalDc: 'Chaos', region: 'EU' },
+  { id: 40, name: 'Alpha', dataCenterId: 'EU', physicalDc: 'Chaos', region: 'EU' },
+  { id: 41, name: 'Beta', dataCenterId: 'EU', physicalDc: 'Chaos', region: 'EU' },
+]
+
+/** Model with three worlds and empty market data by default. */
+function worldModel(overrides: Partial<PlanModelResponse> = {}): PlanModelResponse {
+  return {
+    ...baseModel(),
+    worlds: WORLDS,
+    lots: [],
+    vendors: [],
+    vendorPrices: {},
+    ...overrides,
+  }
+}
+
+function lot(
+  itemId: number,
+  worldId: number,
+  pricePerUnit: number,
+  quantity: number,
+  hq = false,
+): PlanModelResponse['lots'][number] {
+  return { itemId, worldId, hq, pricePerUnit, quantity, total: pricePerUnit * quantity }
+}
+
+function planWith(worlds: string[]): PlanOption {
+  return { ...basePlan(), worlds }
+}
+
+function buyContext(worlds: string[], includeVendors = false): ManualBuyContext {
+  return { plan: planWith(worlds), homeWorldName: 'Omega', includeVendors }
 }
 
 describe('manual tree builder', () => {
@@ -322,5 +360,187 @@ describe('manual price estimates', () => {
       ],
     }
     expect(estimateCraftCost(withBuy, 2000, false, 1, {})).toBe(7)
+  })
+})
+
+describe('plan-pinned quick prices', () => {
+  it('uses the plan worlds before the globally cheapest world', () => {
+    const model = worldModel({
+      lots: [
+        lot(700, 39, 100, 10), // Omega: plan world via home world.
+        lot(700, 40, 120, 10), // Alpha: plan world.
+        lot(700, 41, 80, 10), // Beta: cheaper, but outside the plan.
+      ],
+    })
+
+    const estimate = estimateBuyForPlan(model, 700, false, 5, buyContext(['Alpha']))
+
+    // Whole Omega lot: 1000 + 5% tax, not 5 × 80 from Beta.
+    expect(estimate.total).toBe(1050)
+    expect(estimate.unit).toBe(210)
+    expect(estimate.outsideWorlds).toBe(false)
+    expect(estimate.worlds).toEqual(['Omega'])
+  })
+
+  it('falls back to outside worlds and flags it when plan worlds lack quantity', () => {
+    const model = worldModel({
+      lots: [lot(701, 40, 10, 2), lot(701, 41, 12, 10)],
+    })
+
+    const estimate = estimateBuyForPlan(model, 701, false, 5, buyContext(['Alpha']))
+
+    // Alpha: 20 + 1 tax, then the Beta lot: 120 + 6 tax.
+    expect(estimate.total).toBe(147)
+    expect(estimate.unit).toBe(147 / 5)
+    expect(estimate.outsideWorlds).toBe(true)
+    expect(estimate.worlds).toEqual(['Alpha', 'Beta'])
+  })
+
+  it('uses an untaxed NPC vendor only for NQ when vendors are enabled', () => {
+    const model = worldModel({ vendorPrices: { 702: 5 } })
+
+    const nq = estimateBuyForPlan(model, 702, false, 4, buyContext([], true))
+    expect(nq).toEqual({ total: 20, unit: 5, outsideWorlds: false, worlds: ['NPC'] })
+
+    const disabled = estimateBuyForPlan(model, 702, false, 4, buyContext([], false))
+    expect(disabled.total).toBeNull()
+
+    // Vendors never supply HQ.
+    const hq = estimateBuyForPlan(model, 702, true, 4, buyContext([], true))
+    expect(hq.total).toBeNull()
+  })
+
+  it('returns a null total when nothing can cover the quantity', () => {
+    const estimate = estimateBuyForPlan(worldModel(), 703, false, 3, buyContext([], true))
+
+    expect(estimate).toEqual({
+      total: null,
+      unit: null,
+      outsideWorlds: false,
+      worlds: [],
+    })
+  })
+
+  it('buys whole lots, so the total can exceed unit price times quantity', () => {
+    const model = worldModel({ lots: [lot(704, 39, 40, 10)] })
+
+    const estimate = estimateBuyForPlan(model, 704, false, 3, buyContext(['Omega']))
+
+    // The 10-unit lot costs 400 + 20 tax even though only 3 are needed.
+    expect(estimate.total).toBe(420)
+    expect(estimate.unit).toBe(140)
+    expect(estimate.worlds).toEqual(['Omega'])
+  })
+
+  it('clamps malformed quantities to at least one unit without NaN', () => {
+    const model = worldModel({ lots: [lot(705, 39, 7, 1)] })
+
+    for (const quantity of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const estimate = estimateBuyForPlan(model, 705, false, quantity, buyContext(['Omega']))
+      expect(estimate.total).toBe(7)
+      expect(estimate.unit).toBe(7)
+    }
+  })
+
+  it('orders equal lots deterministically regardless of input order', () => {
+    const forward = worldModel({ lots: [lot(706, 39, 10, 5), lot(706, 40, 10, 5)] })
+    const reverse = worldModel({ lots: [lot(706, 40, 10, 5), lot(706, 39, 10, 5)] })
+
+    const first = estimateBuyForPlan(forward, 706, false, 5, buyContext(['Alpha']))
+    const second = estimateBuyForPlan(reverse, 706, false, 5, buyContext(['Alpha']))
+
+    expect(first).toEqual(second)
+    // The tie breaks to the lower world id, not the array order.
+    expect(first.worlds).toEqual(['Omega'])
+    expect(first.total).toBe(52) // 50 + floor(50 × 5 / 100).
+  })
+
+  it('prices every craft ingredient through the plan context, recursively', () => {
+    const model = worldModel({
+      recipes: [
+        {
+          id: 30,
+          resultItemId: 900,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 902, amount: 2 }],
+        },
+        {
+          id: 31,
+          resultItemId: 902,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 901, amount: 1 }],
+        },
+      ],
+      lots: [
+        lot(901, 39, 10, 4), // Omega: plan world (home).
+        lot(901, 41, 5, 100), // Beta: globally cheaper.
+      ],
+    })
+
+    // 2 × 900 → 4 × 902 → 4 × 901; old global estimate uses 5 gil per unit.
+    expect(estimateCraftCost(model, 900, false, 2, {})).toBe(20)
+
+    // With the plan, the Omega lot is bought whole: 40 + 2 tax.
+    expect(estimateCraftCost(model, 900, false, 2, {}, buyContext(['Omega']))).toBe(42)
+  })
+
+  it('keeps cycle and diamond guards with a plan context', () => {
+    const diamond = worldModel({
+      recipes: [
+        {
+          id: 40,
+          resultItemId: 1000,
+          yield: 1,
+          canHq: true,
+          ingredients: [
+            { itemId: 1001, amount: 1 },
+            { itemId: 1002, amount: 1 },
+          ],
+        },
+        {
+          id: 41,
+          resultItemId: 1001,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 1003, amount: 1 }],
+        },
+        {
+          id: 42,
+          resultItemId: 1002,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 1003, amount: 1 }],
+        },
+      ],
+      lots: [lot(1003, 39, 5, 10)],
+    })
+
+    // Each branch buys the whole 5-gil lot: 50 + 2 tax, twice.
+    expect(estimateCraftCost(diamond, 1000, false, 1, {}, buyContext(['Omega']))).toBe(104)
+
+    const cyclic = worldModel({
+      recipes: [
+        {
+          id: 43,
+          resultItemId: 2000,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 2001, amount: 1 }],
+        },
+        {
+          id: 44,
+          resultItemId: 2001,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 2000, amount: 1 }],
+        },
+      ],
+      lots: [lot(2000, 39, 7, 10)],
+    })
+
+    // The cycle is cut and the buy of 2000 breaks it: 70 + 3 tax.
+    expect(estimateCraftCost(cyclic, 2000, false, 1, {}, buyContext(['Omega']))).toBe(73)
   })
 })

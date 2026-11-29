@@ -6,6 +6,7 @@ data/icons/
 .idea/
 *.iml
 .vscode/
+.obsidian/
 .DS_Store
 
 # Internal development notes and developer-only tooling

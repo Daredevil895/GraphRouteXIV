@@ -44,9 +44,40 @@ interface ItemCellProps {
   icons: Map<number, string>
   hq: boolean
   subline?: string
+  /** Renders the small "copy item name" button next to the name (purchase rows). */
+  copyName?: boolean
 }
 
-function ItemCell({ itemId, name, icons, hq, subline }: ItemCellProps) {
+/** Copies only the item name; shows a check for ~2s on success. */
+function CopyNameButton({ name }: { name: string }) {
+  const { t } = useTranslation()
+  const [copied, setCopied] = useState(false)
+
+  const onCopy = async () => {
+    const ok = await copyText(name)
+    if (ok) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    }
+  }
+
+  const label = t('results.copyItem', { name })
+
+  return (
+    <button
+      type="button"
+      className={styles.copyNameBtn}
+      data-copied={copied ? 'true' : undefined}
+      onClick={() => void onCopy()}
+      aria-label={label}
+      title={label}
+    >
+      {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+    </button>
+  )
+}
+
+function ItemCell({ itemId, name, icons, hq, subline, copyName }: ItemCellProps) {
   const icon = icons.get(itemId)
   return (
     <span className={styles.itemCell}>
@@ -55,6 +86,7 @@ function ItemCell({ itemId, name, icons, hq, subline }: ItemCellProps) {
         <span className={styles.itemName}>
           {name}
           <QualityBadge hq={hq} />
+          {copyName ? <CopyNameButton name={name} /> : null}
         </span>
         {subline ? (
           <span className={styles.itemSub} data-testid="purchase-location">
@@ -125,6 +157,7 @@ function PurchaseGroup({
                     name={purchase.itemName}
                     icons={icons}
                     hq={purchase.hq}
+                    copyName
                     subline={
                       purchase.worldId === 0 ? purchaseLocation(purchase) : undefined
                     }
@@ -338,42 +371,6 @@ export function PlanDetails({
               />
             ))}
           </>
-        )}
-
-        <h3 className={styles.sectionTitle}>{t('results.crafts')}</h3>
-        {plan.crafts.length === 0 ? (
-          <p className="hint">{t('results.noCrafts')}</p>
-        ) : (
-          <table className="table">
-            <caption className="srOnly">{t('results.crafts')}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t('results.colItem')}</th>
-                <th scope="col" className="num">
-                  {t('results.colRuns')}
-                </th>
-                <th scope="col" className="num">
-                  {t('results.colOutput')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.crafts.map((craft) => (
-                <tr key={`${craft.recipeId}-${craft.hq}`}>
-                  <td>
-                    <ItemCell
-                      itemId={craft.itemId}
-                      name={craft.itemName}
-                      icons={icons}
-                      hq={craft.hq}
-                    />
-                  </td>
-                  <td className="num">{formatNumber(craft.runs, i18n.language)}</td>
-                  <td className="num">{formatNumber(craft.produced, i18n.language)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         )}
 
         <h3 className={styles.sectionTitle}>{t('results.leftovers')}</h3>

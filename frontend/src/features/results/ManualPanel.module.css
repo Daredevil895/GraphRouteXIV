@@ -1,14 +1,24 @@
 .panel {
   margin-bottom: 16px;
+  /* The card itself has no cardBody here: pad the content off its edges. */
+  padding: 16px 18px;
 }
 
 .head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px 18px;
+  gap: 10px 24px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.head > div {
+  min-width: 0;
+}
+
+.reset {
+  flex: none;
 }
 
 .title {
@@ -117,14 +127,39 @@
   font-weight: 650;
 }
 
+/* Collapsed-by-default wrapper around a target's subcrafts. */
+.subcrafts {
+  padding-left: 15px;
+  border-left: 2px solid var(--border);
+}
+
+.subcraftsSummary {
+  padding: 2px 0;
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.12s ease;
+}
+
+.subcraftsSummary:hover {
+  color: var(--text);
+}
+
+.subcraftsSummary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .children {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0;
-  padding-left: 15px;
+  margin: 6px 0 0;
+  padding: 0;
   list-style: none;
-  border-left: 2px solid var(--border);
 }
 
 .child {
@@ -164,6 +199,22 @@
   align-items: baseline;
   gap: 5px;
   color: var(--text);
+}
+
+/* Quick buy value: compact, with the unit/worlds detail in the tooltip. */
+.buyValue {
+  font-variant-numeric: tabular-nums;
+}
+
+.buyValue[title] {
+  cursor: help;
+}
+
+.outsideMark {
+  margin-left: 1px;
+  color: var(--warning);
+  font-weight: 700;
+  cursor: help;
 }
 
 .cheaperMark {

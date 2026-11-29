@@ -51,25 +51,32 @@
   table-layout: fixed;
 }
 
+/* Selection column hugs the 14px radio: 18px total, 2px side padding.
+   Only this column shrinks — the radio itself stays 14px. */
 .paretoBody th:nth-child(1),
 .paretoBody td:nth-child(1) {
-  width: 30px;
+  width: 18px;
+  padding-left: 2px;
+  padding-right: 2px;
 }
 
 .paretoBody th:nth-child(2),
 .paretoBody td:nth-child(2) {
-  width: 64px;
+  width: 74px;
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.15;
 }
 
-/* Moves header: long in RU/DE/FR, so it needs a smaller font and
-   tighter padding to stay inside its column. */
+/* Moves header: long in RU/DE/FR (e.g. "ПЕРЕХОДЫ"), so it needs a
+   slightly smaller font, tighter padding and no wrapping. The width
+   freed by the narrower radio column keeps the Worlds column as wide
+   as before (and 2px wider). */
 .paretoBody th:nth-child(2) {
-  padding-left: 6px;
-  padding-right: 6px;
-  font-size: calc(9px * var(--font-scale));
+  padding-left: 5px;
+  padding-right: 5px;
+  font-size: calc(9.8px * var(--font-scale));
+  white-space: nowrap;
 }
 
 .paretoBody th:nth-child(3),
@@ -103,9 +110,9 @@
   background: var(--accent-soft);
 }
 
+/* Width and side padding come from the nth-child(1) rule above. */
 .radioCell {
-  width: 30px;
-  padding-right: 0 !important;
+  width: 18px;
 }
 
 .radioCell input {
@@ -117,8 +124,10 @@
   cursor: pointer;
 }
 
-/* Worlds gets the width freed by the narrower Moves column: it wraps
-   instead of clipping, and never gets a hard max-width. */
+/* Worlds is the only auto-width column: it absorbs everything left by
+   the radio/Moves/Cost columns (it is 2px wider than before the radio
+   column was tightened), wraps instead of clipping, and never gets a
+   hard max-width. */
 .worldsCell {
   font-size: calc(12.5px * var(--font-scale));
   line-height: 1.35;
@@ -157,6 +166,36 @@
   font-size: calc(11.5px * var(--font-scale));
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+/* Compact icon-only "copy item name" button inside a purchase row's name. */
+.copyNameBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.copyNameBtn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.copyNameBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.copyNameBtn[data-copied='true'] {
+  color: var(--success);
 }
 
 .movesCell {
@@ -214,17 +253,14 @@
   padding-top: 2px;
 }
 
+/* Top margin doubles as breathing room after the craft-tree section. */
 .sectionTitle {
-  margin: 19px 0 8px;
+  margin: 26px 0 8px;
   font-size: calc(11.5px * var(--font-scale));
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-}
-
-.sectionTitle:first-of-type {
-  margin-top: 0;
 }
 
 .group {
@@ -281,10 +317,14 @@
   cursor: pointer;
 }
 
+/* Bought rows: a calm green "done" state instead of a strikethrough.
+   Checkbox, totals and numbers stay untouched. */
+.boughtRow {
+  background: color-mix(in srgb, var(--success) 13%, transparent);
+}
+
 .boughtRow td:not(.checkCell) {
-  color: var(--text-muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--text-dim);
+  color: color-mix(in srgb, var(--success) 55%, var(--text));
 }
 
 .remaining {

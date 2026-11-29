@@ -435,6 +435,26 @@ a {
   }
 }
 
+/*
+ * Theme switch cross-fade. Scoped to the temporary `theme-transition` class
+ * that applyTheme() (src/lib/theme.ts) adds to <html> for ~250ms around a real
+ * theme change, so the first paint never animates and no permanent global
+ * transition is left behind. Only cheap paint properties are transitioned --
+ * never layout properties -- and the `prefers-reduced-motion` block below
+ * forces these durations to ~0ms for users who opt out of motion.
+ */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease,
+    fill 200ms ease,
+    stroke 200ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

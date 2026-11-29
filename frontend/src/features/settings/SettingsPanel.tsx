@@ -1,17 +1,39 @@
 import { useTranslation } from 'react-i18next'
 
 import { RefreshIcon } from '../../components/Icons'
-import { ItemIcon } from '../../components/ItemIcon'
-import { PriceFreshness } from '../../components/PriceFreshness'
-import { useItemIcons } from '../../hooks/useItemIcons'
-import { useNow } from '../../hooks/useNow'
 import { getHomeWorldGroups } from '../../lib/worlds'
 import { usePlannerStore, type UiCraftStrategy } from '../../store/planner'
 import styles from './SettingsPanel.module.css'
 
+const STRATEGY_OPTIONS: ReadonlyArray<{
+  value: UiCraftStrategy
+  titleKey: string
+  hintKey: string
+}> = [
+  {
+    value: 'AUTO',
+    titleKey: 'settings.strategyAuto',
+    hintKey: 'settings.strategyAutoHint',
+  },
+  {
+    value: 'TARGET_ONLY',
+    titleKey: 'settings.strategyTargetOnly',
+    hintKey: 'settings.strategyTargetOnlyHint',
+  },
+  {
+    value: 'FULL_TREE',
+    titleKey: 'settings.strategyFullTree',
+    hintKey: 'settings.strategyFullTreeHint',
+  },
+  {
+    value: 'MANUAL',
+    titleKey: 'settings.strategyManual',
+    hintKey: 'settings.strategyManualHint',
+  },
+]
+
 export function SettingsPanel() {
   const { t } = useTranslation()
-  const now = useNow(30_000)
 
   const meta = usePlannerStore((store) => store.meta)
   const metaLoading = usePlannerStore((store) => store.metaLoading)
@@ -27,16 +49,10 @@ export function SettingsPanel() {
   const setIncludeVendors = usePlannerStore((store) => store.setIncludeVendors)
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
   const setCraftStrategy = usePlannerStore((store) => store.setCraftStrategy)
-  const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
-  const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
-  const clearQualityOverrides = usePlannerStore((store) => store.clearQualityOverrides)
-  const materialOptions = usePlannerStore((store) => store.materialOptions)
 
   const status = usePlannerStore((store) => store.status)
   const isRefreshing = usePlannerStore((store) => store.isRefreshing)
   const plansCount = usePlannerStore((store) => store.plans.length)
-  const pricesAsOf = usePlannerStore((store) => store.pricesAsOf)
-  const marketDataAsOf = usePlannerStore((store) => store.marketDataAsOf)
   const dirty = usePlannerStore((store) => store.dirty)
   const solverProgress = usePlannerStore((store) => store.solverProgress)
   const calculate = usePlannerStore((store) => store.calculate)
@@ -46,8 +62,6 @@ export function SettingsPanel() {
   const busy = status === 'loading' || isRefreshing || solverProgress !== null
   const disabled = targets.length === 0 || busy
   const maxMovesLimit = meta?.limits?.maxMoves ?? 20
-  const materialIcons = useItemIcons(materialOptions.map((item) => item.itemId))
-  const hqCount = Object.keys(qualityOverrides).length
 
   const progressLabel = solverProgress
     ? solverProgress.phase === 'loading'
@@ -126,75 +140,36 @@ export function SettingsPanel() {
             </span>
           </label>
 
-          <label className="field">
+          <div
+            className="field"
+            role="radiogroup"
+            aria-label={t('settings.craftStrategy')}
+          >
             <span className="label">{t('settings.craftStrategy')}</span>
-            <select
-              className="select"
-              value={craftStrategy}
-              aria-label={t('settings.craftStrategy')}
-              onChange={(event) => setCraftStrategy(event.target.value as UiCraftStrategy)}
-            >
-              <option value="AUTO">{t('settings.strategyAuto')}</option>
-              <option value="TARGET_ONLY">{t('settings.strategyTargetOnly')}</option>
-              <option value="FULL_TREE">{t('settings.strategyFullTree')}</option>
-              <option value="MANUAL">{t('settings.strategyManual')}</option>
-            </select>
-            <span className="hint">{t('settings.strategyHint')}</span>
-          </label>
-
-          {materialOptions.length > 0 ? (
-            <details className={styles.materials}>
-              <summary className={styles.materialsSummary}>
-                {t('settings.hqMaterials', { count: hqCount })}
-              </summary>
-              <p className="hint">{t('settings.hqMaterialsHint')}</p>
-              <ul className={styles.materialList}>
-                {materialOptions.map((item) => (
-                  <li key={item.itemId}>
-                    <label className={styles.materialRow}>
-                      <input
-                        type="checkbox"
-                        checked={qualityOverrides[item.itemId] === 'HQ'}
-                        onChange={(event) =>
-                          setQualityOverride(item.itemId, event.target.checked)
-                        }
-                      />
-                      {materialIcons.get(item.itemId) ? (
-                        <ItemIcon src={materialIcons.get(item.itemId) ?? ''} size={24} />
-                      ) : null}
-                      <span>{item.name}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-              <div className={styles.materialsActions}>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={clearQualityOverrides}
-                  disabled={hqCount === 0}
+            <div className={styles.strategyList}>
+              {STRATEGY_OPTIONS.map((option) => (
+                <label
+                  key={option.value}
+                  className={`${styles.strategyOption}${
+                    craftStrategy === option.value ? ` ${styles.strategyOptionActive}` : ''
+                  }`}
                 >
-                  {t('settings.hqMaterialsClear')}
-                </button>
-              </div>
-            </details>
-          ) : (
-            <p className="hint">
-              {plansCount > 0
-                ? t('settings.hqMaterialsNone')
-                : t('settings.hqMaterialsAfterCalc')}
-            </p>
-          )}
-
-          {pricesAsOf ? (
-            <div className={styles.prices}>
-              <PriceFreshness
-                pricesAsOf={pricesAsOf}
-                marketDataAsOf={marketDataAsOf}
-                now={now}
-              />
+                  <input
+                    type="radio"
+                    name="craft-strategy"
+                    className={styles.strategyRadio}
+                    value={option.value}
+                    checked={craftStrategy === option.value}
+                    onChange={() => setCraftStrategy(option.value)}
+                  />
+                  <span className={styles.strategyText}>
+                    <span className={styles.strategyTitle}>{t(option.titleKey)}</span>
+                    <span className={styles.strategyDesc}>{t(option.hintKey)}</span>
+                  </span>
+                </label>
+              ))}
             </div>
-          ) : null}
+          </div>
         </div>
 
         <div className={styles.actions}>
@@ -240,6 +215,7 @@ export function SettingsPanel() {
 
         {dirty ? <p className={styles.dirty}>{t('settings.dirty')}</p> : null}
         <p className={`hint ${styles.takesTime}`}>{t('settings.takesTime')}</p>
+        <p className={styles.solverNote}>{t('settings.solverSingleThread')}</p>
       </div>
     </section>
   )

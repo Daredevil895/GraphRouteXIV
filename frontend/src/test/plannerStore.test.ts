@@ -11,6 +11,7 @@ import { solveInWorker, type WorkerSolveResult } from '../solver/client'
 import {
   buildPlanRequest,
   buildPricingRequest,
+  DEFAULT_HOME_WORLD_ID,
   FALLBACK_MAX_TARGETS,
   usePlannerStore,
   type Target,
@@ -307,23 +308,6 @@ describe('planner store manual choices', () => {
     expect(request.locks?.['300']).toBeUndefined()
   })
 
-  it('restores AUTO target locks when leaving MANUAL', () => {
-    usePlannerStore.setState({
-      model: manualModel(),
-      plans: [manualPlan],
-      targets: [{ ...manualTarget, lock: 'AUTO' }],
-      craftStrategy: 'AUTO',
-      status: 'success',
-    })
-
-    const store = usePlannerStore.getState()
-    store.setCraftStrategy('MANUAL')
-    expect(usePlannerStore.getState().targets[0].lock).toBe('CRAFT')
-
-    store.setCraftStrategy('AUTO')
-    expect(usePlannerStore.getState().targets[0].lock).toBe('AUTO')
-  })
-
   it('refuses a second comparison while one is running and clears the flag', async () => {
     const model = manualModel()
     vi.mocked(fetchPlanModel).mockResolvedValue(model)
@@ -387,18 +371,8 @@ describe('planner store manual choices', () => {
     expect(usePlannerStore.getState().manualComparing).toBe(false)
   })
 
-  it('schedules a main recalculation when a quality override changes in MANUAL', async () => {
+  it('does not schedule any recalculation when a quality override changes', () => {
     const model = manualModel()
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
-    vi.mocked(solveInWorker).mockResolvedValue({
-      plans: [manualPlan],
-      truncated: false,
-      cancelled: false,
-      elapsedMs: 0,
-      pricesAsOf: model.pricesAsOf,
-      warnings: [],
-    } satisfies WorkerSolveResult)
-
     usePlannerStore.setState({
       model,
       pricingModel: model,
@@ -409,22 +383,230 @@ describe('planner store manual choices', () => {
       qualityOverrides: {},
     })
 
-    vi.useFakeTimers()
-    try {
-      usePlannerStore.getState().setQualityOverride(200, true)
-      expect(solveInWorker).not.toHaveBeenCalled()
+    usePlannerStore.getState().setQualityOverride(200, true)
 
-      await vi.advanceTimersByTimeAsync(500)
+    expect(solveInWorker).not.toHaveBeenCalled()
+    expect(fetchPlanModel).not.toHaveBeenCalled()
+    expect(usePlannerStore.getState().qualityOverrides[200]).toBe('HQ')
+    expect(usePlannerStore.getState().dirty).toBe(true)
+  })
+})
 
-      // The 500 ms debounced manual recalculation ran.
-      expect(solveInWorker).toHaveBeenCalled()
-      const overrideBodies = vi
-        .mocked(fetchPlanModel)
-        .mock.calls.map(([body]) => body)
-        .filter((body) => body.qualityOverrides?.[200] === 'HQ')
-      expect(overrideBodies.length).toBeGreaterThan(0)
-    } finally {
-      vi.useRealTimers()
-    }
+describe('planner store explicit recalculation', () => {
+  const solved: WorkerSolveResult = {
+    plans: [manualPlan],
+    truncated: false,
+    cancelled: false,
+    elapsedMs: 0,
+    pricesAsOf: manualModel().pricesAsOf,
+    warnings: [],
+  }
+
+  it('neither solves nor fetches when manual inputs change', () => {
+    const model = manualModel()
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+    })
+
+    const store = usePlannerStore.getState()
+    store.setManualChoice(200, 'BUY')
+    store.setLock(manualTarget.itemId, 'CRAFT')
+    store.setTargetQuality(manualTarget.itemId, 'HQ')
+    store.setQuantity(manualTarget.itemId, 5)
+    store.setManualChoice(200, 'CRAFT')
+    store.clearManualChoices()
+    store.setQualityOverride(200, true)
+    store.clearQualityOverrides()
+
+    expect(solveInWorker).not.toHaveBeenCalled()
+    expect(fetchPlanModel).not.toHaveBeenCalled()
+    expect(usePlannerStore.getState().dirty).toBe(true)
+    expect(usePlannerStore.getState().targets[0]).toMatchObject({
+      quantity: 5,
+      quality: 'HQ',
+      lock: 'CRAFT',
+    })
+  })
+
+  it('clears pricingModel when quantity, home world, max moves or vendors change', () => {
+    const model = manualModel()
+    usePlannerStore.setState({
+      model,
+      pricingModel: model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+      maxMoves: 8,
+      includeVendors: true,
+    })
+
+    const store = usePlannerStore.getState()
+
+    usePlannerStore.setState({ pricingModel: model })
+    store.setQuantity(manualTarget.itemId, 3)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+
+    usePlannerStore.setState({ pricingModel: model })
+    store.setHomeWorld(42)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().homeWorldId).toBe(42)
+
+    usePlannerStore.setState({ pricingModel: model })
+    store.setMaxMoves(4)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().maxMoves).toBe(4)
+
+    usePlannerStore.setState({ pricingModel: model })
+    store.setIncludeVendors(false)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().includeVendors).toBe(false)
+
+    // Manual choice/lock toggles do not change prices, so pricing survives.
+    usePlannerStore.setState({ pricingModel: model })
+    store.setLock(manualTarget.itemId, 'CRAFT')
+    store.setManualChoice(200, 'BUY')
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
+
+    expect(fetchPlanModel).not.toHaveBeenCalled()
+    expect(solveInWorker).not.toHaveBeenCalled()
+    expect(usePlannerStore.getState().dirty).toBe(true)
+
+    // Restore settings the other tests assume.
+    usePlannerStore.setState({ homeWorldId: DEFAULT_HOME_WORLD_ID, includeVendors: true })
+  })
+
+  it('fetches the model and runs the solver only on an explicit calculate()', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solved)
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }],
+      plans: [],
+      craftStrategy: 'AUTO',
+      status: 'idle',
+      dirty: false,
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    expect(solveInWorker).toHaveBeenCalledTimes(1)
+    expect(usePlannerStore.getState().plans).toEqual([manualPlan])
+    expect(usePlannerStore.getState().dirty).toBe(false)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+  })
+
+  it('seeds MANUAL locks and fetches unlocked pricing once on entry, restores them on leave', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      craftStrategy: 'AUTO',
+      status: 'success',
+    })
+
+    usePlannerStore.getState().setCraftStrategy('MANUAL')
+
+    // Entering MANUAL is a user action: one pricing fetch, no plan solve.
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    expect(solveInWorker).not.toHaveBeenCalled()
+    const pricingBody = vi.mocked(fetchPlanModel).mock.calls[0][0]
+    expect(pricingBody.locks).toEqual({})
+    expect(pricingBody.craftStrategy).toBe('AUTO')
+    expect(pricingBody.refresh).toBe(false)
+    expect(usePlannerStore.getState().targets[0].lock).toBe('CRAFT')
+
+    await vi.waitFor(() => {
+      expect(usePlannerStore.getState().pricingModel).toBe(model)
+    })
+
+    usePlannerStore.getState().setCraftStrategy('AUTO')
+
+    expect(usePlannerStore.getState().targets[0].lock).toBe('AUTO')
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    expect(solveInWorker).not.toHaveBeenCalled()
+  })
+
+  it('ignores a pricing response that arrives after leaving MANUAL', async () => {
+    const model = manualModel()
+    let resolvePricing: (value: PlanModelResponse) => void = () => {}
+    vi.mocked(fetchPlanModel).mockImplementation(
+      () =>
+        new Promise<PlanModelResponse>((resolve) => {
+          resolvePricing = resolve
+        }),
+    )
+
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      craftStrategy: 'AUTO',
+      status: 'success',
+    })
+
+    usePlannerStore.getState().setCraftStrategy('MANUAL')
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+
+    usePlannerStore.getState().setCraftStrategy('AUTO')
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+
+    resolvePricing(model)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().craftStrategy).toBe('AUTO')
+  })
+
+  it('refreshes manual pricing again after an explicit calculate without forcing a refresh', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solved)
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      plans: [],
+      craftStrategy: 'MANUAL',
+      status: 'idle',
+      dirty: false,
+      maxMoves: 3,
+      pricingModel: model,
+    })
+
+    // A demand change drops the stale pricing model without refetching.
+    usePlannerStore.getState().setQuantity(manualTarget.itemId, 4)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(fetchPlanModel).not.toHaveBeenCalled()
+    expect(solveInWorker).not.toHaveBeenCalled()
+
+    await usePlannerStore.getState().calculate()
+
+    expect(solveInWorker).toHaveBeenCalledTimes(1)
+    expect(fetchPlanModel).toHaveBeenCalledTimes(2)
+    const [solveBody, pricingBody] = vi
+      .mocked(fetchPlanModel)
+      .mock.calls.map(([body]) => body)
+    expect(solveBody.locks).toEqual({ 100: 'CRAFT' })
+    expect(solveBody.refresh).toBe(false)
+    expect(pricingBody.locks).toEqual({})
+    expect(pricingBody.craftStrategy).toBe('AUTO')
+    expect(pricingBody.refresh).toBe(false)
+    expect(usePlannerStore.getState().plans).toEqual([manualPlan])
+
+    await vi.waitFor(() => {
+      expect(usePlannerStore.getState().pricingModel).toBe(model)
+    })
   })
 })

@@ -8,6 +8,7 @@ import { formatDateTime, formatDateTimeSeconds } from '../../lib/format'
 import { getHomeWorlds } from '../../lib/worlds'
 import { FALLBACK_MAX_RUNS_PER_RECIPE } from '../../solver/limits'
 import { usePlannerStore, type AppError } from '../../store/planner'
+import { HqMaterialsPanel } from './HqMaterialsPanel'
 import { ManualPanel } from './ManualPanel'
 import { ParetoList } from './ParetoList'
 import { PlanDetails } from './PlanDetails'
@@ -96,6 +97,7 @@ export function ResultsPanel() {
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
   const model = usePlannerStore((store) => store.model)
   const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
+  const materialOptions = usePlannerStore((store) => store.materialOptions)
   const setTargetQuality = usePlannerStore((store) => store.setTargetQuality)
   const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
   const itemsUnavailable = usePlannerStore((store) => store.itemsUnavailable)
@@ -278,6 +280,9 @@ export function ResultsPanel() {
           </ul>
         </div>
       ) : null}
+
+      {/* HQ-materials strip: wide tile row above the Pareto/plan grid. */}
+      {materialOptions.length > 0 ? <HqMaterialsPanel /> : null}
 
       {craftStrategy === 'MANUAL' && model ? <ManualPanel /> : null}
 
