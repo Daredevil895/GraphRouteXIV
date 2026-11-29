@@ -72,22 +72,49 @@ export function TargetsPanel() {
                     />
                   </label>
 
-                  <label className={styles.control}>
+                  <div className={styles.control}>
                     <span className="label">{t('targets.quality')}</span>
-                    <select
-                      className="select"
-                      value={target.quality}
-                      disabled={!target.canBeHq}
+                    <div
+                      className={styles.segment}
+                      role="radiogroup"
                       aria-label={`${t('targets.quality')}: ${target.name}`}
-                      title={target.canBeHq ? undefined : t('targets.hqUnavailable')}
-                      onChange={(event) =>
-                        setTargetQuality(target.itemId, event.target.value as Quality)
-                      }
                     >
-                      <option value="NQ">{t('targets.qualityNq')}</option>
-                      <option value="HQ">{t('targets.qualityHq')}</option>
-                    </select>
-                  </label>
+                      {(['NQ', 'HQ'] as Quality[]).map((quality) => {
+                        const hqDisabled = quality === 'HQ' && !target.canBeHq
+                        const selected = target.quality === quality
+                        return (
+                          <label
+                            key={quality}
+                            className={
+                              selected
+                                ? `${styles.segmentOption} ${styles.segmentOptionActive}`
+                                : hqDisabled
+                                  ? `${styles.segmentOption} ${styles.segmentOptionDisabled}`
+                                  : styles.segmentOption
+                            }
+                            title={hqDisabled ? t('targets.hqUnavailable') : undefined}
+                          >
+                            <input
+                              type="radio"
+                              name={`target-quality-${target.itemId}`}
+                              value={quality}
+                              checked={selected}
+                              disabled={hqDisabled}
+                              title={
+                                hqDisabled ? t('targets.hqUnavailable') : undefined
+                              }
+                              onChange={() => setTargetQuality(target.itemId, quality)}
+                            />
+                            <span>
+                              {quality === 'NQ'
+                                ? t('targets.qualityNq')
+                                : t('targets.qualityHq')}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
 
                   <label className={styles.control}>
                     <span className="label">{t('targets.mode')}</span>

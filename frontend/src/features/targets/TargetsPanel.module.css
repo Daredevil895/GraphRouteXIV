@@ -2,18 +2,20 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 360px;
+  /* Shows about 4 compact cards before scrolling. */
+  max-height: 504px;
   margin: 0;
   padding: 0 2px 0 0;
   overflow-y: auto;
+  scroll-behavior: smooth;
   list-style: none;
 }
 
 .item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px;
+  gap: 6px;
+  padding: 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-raised);
@@ -37,12 +39,8 @@
 
 .controls {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
-}
-
-.controls .control:last-child {
-  grid-column: 1 / -1;
 }
 
 .control {
@@ -55,4 +53,68 @@
 .control .select {
   height: 32px;
   font-size: calc(12.5px * var(--font-scale));
+}
+
+/* Segmented NQ / HQ radio control. */
+.segment {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 32px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+
+.segmentOption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.segmentOption input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Explicit classes (computed in TSX) instead of :has(), so the selected
+   state survives in browsers without :has() support. */
+.segmentOptionActive {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.segmentOption:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.segmentOptionDisabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.segmentOptionDisabled input {
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list {
+    scroll-behavior: auto;
+  }
 }

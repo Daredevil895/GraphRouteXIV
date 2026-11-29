@@ -171,7 +171,7 @@ function NodeView({ node, icons, depth }: NodeRowProps) {
 
   const row = (
     <span className={styles.row}>
-      {icon ? <ItemIcon src={icon} size={26} /> : null}
+      {icon ? <ItemIcon src={icon} size={33} /> : null}
       <span className={styles.name}>
         {node.name}
         <QualityBadge hq={node.hq} />
@@ -192,8 +192,16 @@ function NodeView({ node, icons, depth }: NodeRowProps) {
 
   return (
     <li className={styles.node}>
-      <details open={depth < 2} className={styles.details}>
-        <summary className={styles.summary}>{row}</summary>
+      <details className={styles.details}>
+        <summary
+          className={
+            node.source === 'CRAFT'
+              ? `${styles.summary} ${styles.summaryCraft}`
+              : styles.summary
+          }
+        >
+          {row}
+        </summary>
         <ul className={styles.children}>
           {node.children.map((child) => (
             <NodeView

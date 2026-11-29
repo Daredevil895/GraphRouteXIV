@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { PlanOption, Purchase, Quality } from '../../api/types'
@@ -23,11 +23,19 @@ interface PlanDetailsProps {
   qualityOverrides: Record<number, Quality>
 }
 
+interface PurchaseEntry {
+  purchase: Purchase
+  /** Stable index into `plan.purchases`; key for the "bought" checklist. */
+  index: number
+}
+
 interface PurchaseGroupProps {
   title: string
-  purchases: Purchase[]
+  entries: PurchaseEntry[]
   home: boolean
   icons: Map<number, string>
+  bought: Set<string>
+  onToggle: (key: string) => void
 }
 
 interface ItemCellProps {
@@ -42,7 +50,7 @@ function ItemCell({ itemId, name, icons, hq, subline }: ItemCellProps) {
   const icon = icons.get(itemId)
   return (
     <span className={styles.itemCell}>
-      {icon ? <ItemIcon src={icon} size={31} /> : null}
+      {icon ? <ItemIcon src={icon} size={39} /> : null}
       <span className={styles.itemText}>
         <span className={styles.itemName}>
           {name}
@@ -58,9 +66,16 @@ function ItemCell({ itemId, name, icons, hq, subline }: ItemCellProps) {
   )
 }
 
-function PurchaseGroup({ title, purchases, home, icons }: PurchaseGroupProps) {
+function PurchaseGroup({
+  title,
+  entries,
+  home,
+  icons,
+  bought,
+  onToggle,
+}: PurchaseGroupProps) {
   const { t, i18n } = useTranslation()
-  const total = purchases.reduce((sum, purchase) => sum + purchase.lineTotal, 0)
+  const total = entries.reduce((sum, entry) => sum + entry.purchase.lineTotal, 0)
 
   return (
     <div className={styles.group}>
@@ -75,6 +90,9 @@ function PurchaseGroup({ title, purchases, home, icons }: PurchaseGroupProps) {
         <caption className="srOnly">{title}</caption>
         <thead>
           <tr>
+            <th scope="col" className={styles.checkCell}>
+              <span className="srOnly">{t('results.boughtColumn')}</span>
+            </th>
             <th scope="col">{t('results.colItem')}</th>
             <th scope="col" className="num">
               {t('results.colQty')}
@@ -88,28 +106,40 @@ function PurchaseGroup({ title, purchases, home, icons }: PurchaseGroupProps) {
           </tr>
         </thead>
         <tbody>
-          {purchases.map((purchase, position) => (
-            <tr key={`${purchase.worldId}-${purchase.itemId}-${purchase.hq}-${position}`}>
-              <td>
-                <ItemCell
-                  itemId={purchase.itemId}
-                  name={purchase.itemName}
-                  icons={icons}
-                  hq={purchase.hq}
-                  subline={
-                    purchase.worldId === 0 ? purchaseLocation(purchase) : undefined
-                  }
-                />
-              </td>
-              <td className="num">{formatNumber(purchase.quantity, i18n.language)}</td>
-              <td className="num">
-                {formatGil(purchase.unitPrice, i18n.language, t('common.gil'))}
-              </td>
-              <td className="num">
-                {formatGil(purchase.lineTotal, i18n.language, t('common.gil'))}
-              </td>
-            </tr>
-          ))}
+          {entries.map(({ purchase, index }) => {
+            const key = String(index)
+            const isBought = bought.has(key)
+            return (
+              <tr key={key} className={isBought ? styles.boughtRow : undefined}>
+                <td className={styles.checkCell}>
+                  <input
+                    type="checkbox"
+                    checked={isBought}
+                    onChange={() => onToggle(key)}
+                    aria-label={t('results.bought', { name: purchase.itemName })}
+                  />
+                </td>
+                <td>
+                  <ItemCell
+                    itemId={purchase.itemId}
+                    name={purchase.itemName}
+                    icons={icons}
+                    hq={purchase.hq}
+                    subline={
+                      purchase.worldId === 0 ? purchaseLocation(purchase) : undefined
+                    }
+                  />
+                </td>
+                <td className="num">{formatNumber(purchase.quantity, i18n.language)}</td>
+                <td className="num">
+                  {formatGil(purchase.unitPrice, i18n.language, t('common.gil'))}
+                </td>
+                <td className="num">
+                  {formatGil(purchase.lineTotal, i18n.language, t('common.gil'))}
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -126,6 +156,38 @@ export function PlanDetails({
 }: PlanDetailsProps) {
   const { t, i18n } = useTranslation()
   const [copied, setCopied] = useState(false)
+  // Local "bought" checklist: purely visual, never feeds totals or the solver.
+  const [bought, setBought] = useState<Set<string>>(() => new Set())
+
+  // A recalculated (or different) plan invalidates the checklist.
+  useEffect(() => {
+    setBought(new Set())
+  }, [plan])
+
+  const toggleBought = (key: string) => {
+    setBought((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.add(key)
+      }
+      return next
+    })
+  }
+
+  let remainingTotal = 0
+  let boughtCount = 0
+  plan.purchases.forEach((purchase, purchaseIndex) => {
+    if (bought.has(String(purchaseIndex))) {
+      boughtCount += 1
+    } else {
+      remainingTotal += purchase.lineTotal
+    }
+  })
+  // Visible as soon as anything is checked, including the all-bought state (0 left).
+  const showRemaining = boughtCount > 0
+
   const icons = useItemIcons([
     ...targets.map((target) => target.itemId),
     ...plan.purchases.map((purchase) => purchase.itemId),
@@ -134,19 +196,21 @@ export function PlanDetails({
     ...plan.leftovers.map((leftover) => leftover.itemId),
   ])
 
-  const vendors = plan.purchases.filter((purchase) => purchase.worldId === 0)
-  const byWorld = new Map<string, Purchase[]>()
-  for (const purchase of plan.purchases) {
+  const vendors: PurchaseEntry[] = []
+  const byWorld = new Map<string, PurchaseEntry[]>()
+  plan.purchases.forEach((purchase, purchaseIndex) => {
+    const entry: PurchaseEntry = { purchase, index: purchaseIndex }
     if (purchase.worldId === 0) {
-      continue
+      vendors.push(entry)
+      return
     }
     const group = byWorld.get(purchase.world)
     if (group) {
-      group.push(purchase)
+      group.push(entry)
     } else {
-      byWorld.set(purchase.world, [purchase])
+      byWorld.set(purchase.world, [entry])
     }
-  }
+  })
 
   const orderedWorlds = [
     ...plan.worlds.filter((world) => byWorld.has(world)),
@@ -218,6 +282,13 @@ export function PlanDetails({
         />
 
         <h3 className={styles.sectionTitle}>{t('results.purchases')}</h3>
+        {showRemaining ? (
+          <p className={styles.remaining}>
+            {t('results.remaining', {
+              total: formatGil(remainingTotal, i18n.language, t('common.gil')),
+            })}
+          </p>
+        ) : null}
         {plan.purchases.length === 0 ? (
           <p className="hint">{t('results.nothingToBuy')}</p>
         ) : (
@@ -225,18 +296,22 @@ export function PlanDetails({
             {vendors.length > 0 ? (
               <PurchaseGroup
                 title={t('results.vendors')}
-                purchases={vendors}
+                entries={vendors}
                 home={false}
                 icons={icons}
+                bought={bought}
+                onToggle={toggleBought}
               />
             ) : null}
             {orderedWorlds.map((world) => (
               <PurchaseGroup
                 key={world}
                 title={world}
-                purchases={byWorld.get(world) ?? []}
+                entries={byWorld.get(world) ?? []}
                 home={world === homeWorldName}
                 icons={icons}
+                bought={bought}
+                onToggle={toggleBought}
               />
             ))}
           </>

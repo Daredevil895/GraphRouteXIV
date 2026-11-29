@@ -186,18 +186,6 @@ export interface PlanOption {
   provenOptimal?: boolean
 }
 
-export interface PlanResponse {
-  pricesAsOf: string
-  /** Newest `lastUploadTime` among the requested items (round 3, nullable). */
-  marketDataAsOf?: string | null
-  craftStrategy?: CraftStrategy
-  /** Echoed by contract v2 (older servers omit it). */
-  homeWorldId?: number
-  maxMoves?: number
-  plans: PlanOption[]
-  warnings: string[]
-}
-
 // Response of POST /api/v1/plans/model — the MILP input for the client solver.
 
 export interface PlanModelWorld {

@@ -1,13 +1,12 @@
 import { useTranslation } from 'react-i18next'
 
-import type { CraftStrategy } from '../../api/types'
 import { RefreshIcon } from '../../components/Icons'
 import { ItemIcon } from '../../components/ItemIcon'
 import { PriceFreshness } from '../../components/PriceFreshness'
 import { useItemIcons } from '../../hooks/useItemIcons'
 import { useNow } from '../../hooks/useNow'
 import { getHomeWorldGroups } from '../../lib/worlds'
-import { usePlannerStore } from '../../store/planner'
+import { usePlannerStore, type UiCraftStrategy } from '../../store/planner'
 import styles from './SettingsPanel.module.css'
 
 export function SettingsPanel() {
@@ -133,11 +132,12 @@ export function SettingsPanel() {
               className="select"
               value={craftStrategy}
               aria-label={t('settings.craftStrategy')}
-              onChange={(event) => setCraftStrategy(event.target.value as CraftStrategy)}
+              onChange={(event) => setCraftStrategy(event.target.value as UiCraftStrategy)}
             >
               <option value="AUTO">{t('settings.strategyAuto')}</option>
               <option value="TARGET_ONLY">{t('settings.strategyTargetOnly')}</option>
               <option value="FULL_TREE">{t('settings.strategyFullTree')}</option>
+              <option value="MANUAL">{t('settings.strategyManual')}</option>
             </select>
             <span className="hint">{t('settings.strategyHint')}</span>
           </label>
@@ -193,7 +193,6 @@ export function SettingsPanel() {
                 marketDataAsOf={marketDataAsOf}
                 now={now}
               />
-              <span className="hint">{t('prices.autoNote')}</span>
             </div>
           ) : null}
         </div>
@@ -236,15 +235,6 @@ export function SettingsPanel() {
           >
             <RefreshIcon size={16} />
             {t('settings.refresh')}
-          </button>
-
-          <button
-            type="button"
-            className={`btn btnBlock ${styles.serverButton}`}
-            onClick={() => void calculate({ server: true })}
-            disabled={disabled}
-          >
-            {t('settings.serverFallback')}
           </button>
         </div>
 

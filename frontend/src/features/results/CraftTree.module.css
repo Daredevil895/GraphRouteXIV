@@ -23,6 +23,14 @@
   flex-direction: column;
   gap: 4px;
   margin-top: 10px;
+  scroll-behavior: smooth;
+}
+
+/* Horizontal separator grouping each target with its crafts. */
+.tree > li + li {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .node,
@@ -40,22 +48,34 @@
 
 .summary {
   position: relative;
-  padding-left: 16px;
   cursor: pointer;
 }
 
+/* Fixed left gutter: the arrow never shifts the row content. */
 .summary::before {
   position: absolute;
   top: 50%;
-  left: 2px;
+  left: 4px;
   color: var(--text-dim);
-  font-size: 10px;
+  font-size: 16px;
+  line-height: 1;
   content: '▸';
+  pointer-events: none;
   transform: translateY(-50%);
 }
 
 .details[open] > .summary::before {
   content: '▾';
+}
+
+/* Subtle accent treatment for craft (sub)summaries. */
+.summaryCraft > .row {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.summaryCraft > .row:hover {
+  background: var(--bg-hover);
 }
 
 .row {
@@ -64,7 +84,7 @@
   align-items: center;
   gap: 4px 9px;
   min-height: 32px;
-  padding: 4px 7px;
+  padding: 4px 7px 4px 22px;
   border-radius: 8px;
 }
 
@@ -88,20 +108,21 @@
 
 .meta {
   flex-basis: 100%;
-  margin-left: 35px;
+  margin-left: 42px;
   color: var(--text-muted);
   font-size: calc(12px * var(--font-scale));
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
+/* Slight indent for nesting; no vertical guide line, and no left shift
+   for rows that carry an arrow (the gutter is inside .row). */
 .children {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 2px 0 6px 17px;
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
+  margin: 2px 0 6px 14px;
+  padding-left: 0;
 }
 
 .sourceCRAFT {
@@ -125,4 +146,10 @@
   border-color: var(--warning);
   background: color-mix(in srgb, var(--warning) 12%, transparent);
   color: var(--warning);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree {
+    scroll-behavior: auto;
+  }
 }

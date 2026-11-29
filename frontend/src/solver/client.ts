@@ -74,8 +74,7 @@ function ensureWorker(): Worker {
       type: 'module',
     })
   } catch (error) {
-    // Converting here makes the store map this to `kind: 'solver'` so the
-    // "Calculate on server" fallback stays available.
+    // Surface worker startup problems as solver errors; there is no server fallback.
     throw workerFailure(error)
   }
 

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-import { ApiError, fetchMeta, fetchPlanModel, fetchPlans } from '../api/client'
+import { ApiError, fetchMeta, fetchPlanModel } from '../api/client'
 import type {
   CraftStrategy,
   ItemSummary,
@@ -13,6 +13,13 @@ import type {
   Quality,
   UnavailableItem,
 } from '../api/types'
+import {
+  canCraft,
+  collectManualItemIds,
+  seedManualChoices,
+  type ManualComparison,
+  type ManualMode,
+} from '../lib/manual'
 import { getHomeWorlds } from '../lib/worlds'
 import {
   cancelWorkerSolve,
@@ -29,7 +36,12 @@ export const FALLBACK_MAX_MOVES = 20
 export const DEFAULT_HOME_WORLD_ID = 39
 
 export type LockMode = 'AUTO' | ApiLockMode
-export type SolverMode = 'wasm' | 'server'
+
+/**
+ * UI-only strategy. `MANUAL` is never sent to the server: the request uses
+ * `AUTO` plus the manual choices expressed through the `locks` map.
+ */
+export type UiCraftStrategy = CraftStrategy | 'MANUAL'
 
 export interface Target {
   itemId: number
@@ -77,9 +89,7 @@ interface CachedResult {
   computedAt: number
   plans: PlanOption[]
   warnings: string[]
-  mode: SolverMode
-  truncated: boolean
-  strategy: CraftStrategy
+  strategy: UiCraftStrategy
   qualityOverrides: Record<number, Quality>
 }
 
@@ -92,9 +102,18 @@ interface PlannerState {
   homeWorldId: number
   maxMoves: number
   includeVendors: boolean
-  craftStrategy: CraftStrategy
+  craftStrategy: UiCraftStrategy
   qualityOverrides: Record<number, Quality>
   materialOptions: PlanModelItem[]
+  /** Last fetched `/plans/model`; lets the manual panel read recipes and prices. */
+  model: PlanModelResponse | null
+  /**
+   * Unlocked `/plans/model` used only by the manual panel's quick estimates.
+   * Fetching it with `locks: {}` keeps buy prices even for CRAFT-locked nodes.
+   */
+  pricingModel: PlanModelResponse | null
+  manualChoices: Record<number, ManualMode>
+  manualComparing: boolean
 
   status: Status
   isRefreshing: boolean
@@ -107,11 +126,9 @@ interface PlannerState {
   marketDataAsOf: string | null
   computedAt: number | null
   stale: boolean
-  solverMode: SolverMode | null
-  solverTruncated: boolean
   warnings: string[]
   selectedPlan: number
-  resultStrategy: CraftStrategy | null
+  resultStrategy: UiCraftStrategy | null
   resultQualityOverrides: Record<number, Quality>
   itemsUnavailable: ItemsUnavailableState | null
 
@@ -124,15 +141,17 @@ interface PlannerState {
   setHomeWorld: (worldId: number) => void
   setMaxMoves: (moves: number) => void
   setIncludeVendors: (include: boolean) => void
-  setCraftStrategy: (strategy: CraftStrategy) => void
+  setCraftStrategy: (strategy: UiCraftStrategy) => void
   setQualityOverride: (itemId: number, hq: boolean) => void
   clearQualityOverrides: () => void
+  setManualChoice: (itemId: number, mode: ManualMode) => void
+  clearManualChoices: () => void
+  compareManual: (itemId: number, hq: boolean) => Promise<ManualComparison>
   dismissItemsUnavailable: () => void
   selectPlan: (index: number) => void
   cancelSolve: () => void
   calculate: (options?: {
     refresh?: boolean
-    server?: boolean
     allowCraftFallback?: boolean
   }) => Promise<void>
 }
@@ -165,6 +184,97 @@ function requestKey(body: PlanRequest): string {
   })
 }
 
+export interface PlanRequestInput {
+  homeWorldId: number
+  targets: readonly Target[]
+  maxMoves: number
+  includeVendors: boolean
+  craftStrategy: UiCraftStrategy
+  manualChoices: Record<number, ManualMode>
+  qualityOverrides: Record<number, Quality>
+  /** Used to drop stale choices for items outside the current manual tree. */
+  model?: PlanModelResponse | null
+  plan?: PlanOption | null
+  refresh?: boolean
+  allowCraftFallback?: boolean
+}
+
+/**
+ * Builds the server request. The server has no MANUAL enum: it receives AUTO
+ * plus the manual choices merged into the existing `locks` map.
+ */
+export function buildPlanRequest(input: PlanRequestInput): PlanRequest {
+  const locks: Record<string, ApiLockMode> = {}
+  for (const target of input.targets) {
+    if (target.lock !== 'AUTO') {
+      locks[String(target.itemId)] = target.lock
+    }
+  }
+
+  if (input.craftStrategy === 'MANUAL') {
+    const targetIds = new Set(input.targets.map((target) => target.itemId))
+    // Only merge choices that still belong to the displayed tree; otherwise a
+    // removed or now-bought target would leak its old subcraft locks.
+    const allowed =
+      input.model && input.plan
+        ? collectManualItemIds(input.model, input.plan, input.targets)
+        : targetIds
+    for (const [itemId, mode] of Object.entries(input.manualChoices)) {
+      const id = Number(itemId)
+      if (targetIds.has(id) || !allowed.has(id)) {
+        continue
+      }
+      locks[itemId] = mode
+    }
+  }
+
+  return {
+    homeWorldId: input.homeWorldId,
+    targets: input.targets.map((target) => ({
+      itemId: target.itemId,
+      quantity: target.quantity,
+      quality: target.quality,
+    })),
+    maxMoves: input.maxMoves,
+    includeVendors: input.includeVendors,
+    locks,
+    refresh: input.refresh ?? false,
+    craftStrategy: input.craftStrategy === 'MANUAL' ? 'AUTO' : input.craftStrategy,
+    allowCraftFallback: input.allowCraftFallback ?? false,
+    qualityOverrides: input.qualityOverrides,
+  }
+}
+
+export interface PricingRequestInput {
+  homeWorldId: number
+  targets: readonly Target[]
+  maxMoves: number
+  includeVendors: boolean
+  qualityOverrides: Record<number, Quality>
+}
+
+/**
+ * Unlocked request for the manual panel's prices. It deliberately sends no
+ * locks, so the server returns market lots for CRAFT-locked nodes too.
+ */
+export function buildPricingRequest(input: PricingRequestInput): PlanRequest {
+  return {
+    homeWorldId: input.homeWorldId,
+    targets: input.targets.map((target) => ({
+      itemId: target.itemId,
+      quantity: target.quantity,
+      quality: target.quality,
+    })),
+    maxMoves: input.maxMoves,
+    includeVendors: input.includeVendors,
+    locks: {},
+    refresh: false,
+    craftStrategy: 'AUTO',
+    allowCraftFallback: false,
+    qualityOverrides: input.qualityOverrides,
+  }
+}
+
 function mapError(error: unknown, requestedMoves: number): AppError {
   if (error instanceof SolverFailureError) {
     if (error.code === 'infeasible') {
@@ -190,7 +300,7 @@ function mapError(error: unknown, requestedMoves: number): AppError {
         canCraftFallback: error.canCraftFallback ?? false,
       }
     }
-    if (error.code === 'plan_infeasible' || error.status === 422) {
+    if (error.status === 422) {
       return {
         kind: 'infeasible',
         status: error.status,
@@ -253,7 +363,184 @@ function materialState(
   return { materialOptions, qualityOverrides }
 }
 
-export const usePlannerStore = create<PlannerState>()((set, get) => ({
+const MANUAL_RECALC_DELAY_MS = 500
+const MANUAL_RECALC_RETRY_MS = 50
+const MANUAL_RECALC_MAX_RETRIES = 60
+const MANUAL_COMPARE_WAIT_MAX_RETRIES = 600
+const PRICING_REFRESH_DELAY_MS = 150
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+export const usePlannerStore = create<PlannerState>()((set, get) => {
+  let recalcTimer: ReturnType<typeof setTimeout> | null = null
+  // Bumped by every schedule/compare/target change. Loops compare their token
+  // before touching the solver, so a superseded loop can never call calculate().
+  let recalcGeneration = 0
+  // Set when a choice changed but its recalculation has not run yet.
+  let manualRecalcRequested = false
+  let compareRunToken = 0
+  // Target locks captured on entering MANUAL, restored when leaving it.
+  let savedTargetLocks: Record<number, LockMode> | null = null
+  // Unlocked pricing model for quick estimates: never touches the main solve.
+  let pricingTimer: ReturnType<typeof setTimeout> | null = null
+  let pricingGeneration = 0
+  let pricingInFlight = false
+  let pricingQueued = false
+
+  const cancelPendingRecalc = () => {
+    if (recalcTimer !== null) {
+      clearTimeout(recalcTimer)
+      recalcTimer = null
+    }
+  }
+
+  const invalidateRecalc = () => {
+    recalcGeneration += 1
+    cancelPendingRecalc()
+  }
+
+  const runManualRecalc = async (token: number, attempt = 0): Promise<void> => {
+    if (token !== recalcGeneration) {
+      return
+    }
+    const state = get()
+    if (state.craftStrategy !== 'MANUAL' || state.plans.length === 0) {
+      return
+    }
+    if (state.manualComparing) {
+      // A What-if comparison owns the worker; never cancel its solve.
+      if (attempt >= MANUAL_COMPARE_WAIT_MAX_RETRIES) {
+        return
+      }
+      await sleep(MANUAL_RECALC_RETRY_MS)
+      return runManualRecalc(token, attempt + 1)
+    }
+    if (state.status === 'loading' || state.isRefreshing || state.solverProgress) {
+      // Supersede the running solve, then retry until the store is idle.
+      cancelWorkerSolve()
+      if (attempt >= MANUAL_RECALC_MAX_RETRIES) {
+        return
+      }
+      await sleep(MANUAL_RECALC_RETRY_MS)
+      return runManualRecalc(token, attempt + 1)
+    }
+    // Re-check the world after every await: the user may have left MANUAL or
+    // started another change (which bumps the generation).
+    if (token !== recalcGeneration) {
+      return
+    }
+    const latest = get()
+    if (
+      latest.craftStrategy !== 'MANUAL' ||
+      latest.manualComparing ||
+      latest.plans.length === 0
+    ) {
+      return
+    }
+    manualRecalcRequested = false
+    await latest.calculate()
+  }
+
+  const scheduleManualRecalc = (delay = MANUAL_RECALC_DELAY_MS) => {
+    const state = get()
+    if (state.craftStrategy !== 'MANUAL' || state.plans.length === 0) {
+      return
+    }
+    invalidateRecalc()
+    manualRecalcRequested = true
+    const token = recalcGeneration
+    recalcTimer = setTimeout(() => {
+      recalcTimer = null
+      void runManualRecalc(token)
+    }, delay)
+  }
+
+  const cancelPricingRefresh = () => {
+    pricingGeneration += 1
+    pricingQueued = false
+    if (pricingTimer !== null) {
+      clearTimeout(pricingTimer)
+      pricingTimer = null
+    }
+  }
+
+  const runPricingFetch = async (token: number): Promise<void> => {
+    if (token !== pricingGeneration || get().craftStrategy !== 'MANUAL') {
+      return
+    }
+    if (pricingInFlight) {
+      // The in-flight request will pick the latest generation when it finishes.
+      pricingQueued = true
+      return
+    }
+
+    const state = get()
+    if (state.targets.length === 0) {
+      set({ pricingModel: null })
+      return
+    }
+
+    pricingInFlight = true
+    try {
+      const body = buildPricingRequest({
+        homeWorldId: state.homeWorldId,
+        targets: state.targets,
+        maxMoves: state.maxMoves,
+        includeVendors: state.includeVendors,
+        qualityOverrides: state.qualityOverrides,
+      })
+      const fetched = await fetchPlanModel(body)
+      if (token === pricingGeneration) {
+        // Read-only: never touches plans/model/resultStrategy or the solver.
+        set({ pricingModel: fetched })
+      }
+    } catch {
+      if (token === pricingGeneration) {
+        // Fall back to the locked model in the panel.
+        set({ pricingModel: null })
+      }
+    } finally {
+      pricingInFlight = false
+      if (pricingQueued) {
+        pricingQueued = false
+        if (get().craftStrategy === 'MANUAL') {
+          void runPricingFetch(pricingGeneration)
+        }
+      }
+    }
+  }
+
+  const schedulePricingRefresh = (delay = PRICING_REFRESH_DELAY_MS) => {
+    if (get().craftStrategy !== 'MANUAL') {
+      return
+    }
+    pricingGeneration += 1
+    if (pricingTimer !== null) {
+      clearTimeout(pricingTimer)
+    }
+    const token = pricingGeneration
+    pricingTimer = setTimeout(() => {
+      pricingTimer = null
+      void runPricingFetch(token)
+    }, delay)
+  }
+
+  const waitForIdleSolver = async (attempt = 0): Promise<boolean> => {
+    const state = get()
+    if (state.status !== 'loading' && !state.isRefreshing && !state.solverProgress) {
+      return true
+    }
+    cancelWorkerSolve()
+    if (attempt >= MANUAL_RECALC_MAX_RETRIES) {
+      return false
+    }
+    await sleep(MANUAL_RECALC_RETRY_MS)
+    return waitForIdleSolver(attempt + 1)
+  }
+
+  return {
   meta: null,
   metaLoading: false,
   metaError: false,
@@ -265,6 +552,10 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
   craftStrategy: 'AUTO',
   qualityOverrides: {},
   materialOptions: [],
+  model: null,
+  pricingModel: null,
+  manualChoices: {},
+  manualComparing: false,
 
   status: 'idle',
   isRefreshing: false,
@@ -277,8 +568,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
   marketDataAsOf: null,
   computedAt: null,
   stale: false,
-  solverMode: null,
-  solverTruncated: false,
   warnings: [],
   selectedPlan: 0,
   resultStrategy: null,
@@ -321,6 +610,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
     if (state.targets.some((target) => target.itemId === item.id)) {
       return
     }
+    invalidateRecalc()
+    manualRecalcRequested = false
     set({
       targets: [
         ...state.targets,
@@ -334,15 +625,21 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           canBeHq: item.canBeHq,
         },
       ],
+      model: null,
+      pricingModel: null,
+      manualChoices: {},
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
+    schedulePricingRefresh()
   },
 
   removeTarget: (itemId) => {
     const state = get()
     const targets = state.targets.filter((target) => target.itemId !== itemId)
+    invalidateRecalc()
+    manualRecalcRequested = false
     if (targets.length === 0) {
       set({
         targets,
@@ -351,8 +648,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         marketDataAsOf: null,
         computedAt: null,
         stale: false,
-        solverMode: null,
-        solverTruncated: false,
         warnings: [],
         selectedPlan: 0,
         status: 'idle',
@@ -365,10 +660,23 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         itemsUnavailable: null,
         materialOptions: [],
         qualityOverrides: {},
+        model: null,
+        pricingModel: null,
+        manualChoices: {},
       })
+      cancelPricingRefresh()
       return
     }
-    set({ targets, dirty: state.plans.length > 0, stale: false, itemsUnavailable: null })
+    set({
+      targets,
+      model: null,
+      pricingModel: null,
+      manualChoices: {},
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+    schedulePricingRefresh()
   },
 
   setQuantity: (itemId, quantity) => {
@@ -381,6 +689,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       stale: false,
       itemsUnavailable: null,
     })
+    scheduleManualRecalc()
   },
 
   setLock: (itemId, lock) => {
@@ -393,6 +702,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       stale: false,
       itemsUnavailable: null,
     })
+    scheduleManualRecalc()
   },
 
   setTargetQuality: (itemId, quality) => {
@@ -403,10 +713,13 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           ? { ...target, quality: target.canBeHq ? quality : 'NQ' }
           : target,
       ),
+      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
+    scheduleManualRecalc()
+    schedulePricingRefresh()
   },
 
   setHomeWorld: (worldId) => {
@@ -437,12 +750,77 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
 
   setCraftStrategy: (craftStrategy) => {
     const state = get()
+
+    if (craftStrategy !== 'MANUAL') {
+      let targets = state.targets
+      if (state.craftStrategy === 'MANUAL' && savedTargetLocks) {
+        const saved = savedTargetLocks
+        targets = state.targets.map((target) => {
+          const lock = saved[target.itemId]
+          return lock === undefined ? target : { ...target, lock }
+        })
+      }
+      if (state.craftStrategy === 'MANUAL') {
+        savedTargetLocks = null
+      }
+      invalidateRecalc()
+      cancelPricingRefresh()
+      manualRecalcRequested = false
+      set({
+        craftStrategy,
+        targets,
+        dirty: state.plans.length > 0,
+        stale: false,
+        itemsUnavailable: null,
+      })
+      return
+    }
+
+    if (state.craftStrategy !== 'MANUAL') {
+      const saved: Record<number, LockMode> = {}
+      for (const target of state.targets) {
+        saved[target.itemId] = target.lock
+      }
+      savedTargetLocks = saved
+    }
+
+    const model = state.model
+    let targets = state.targets
+    let manualChoices = state.manualChoices
+    const canSeed = model !== null && state.plans.length > 0
+
+    if (model && canSeed) {
+      const plan = state.plans[state.selectedPlan] ?? state.plans[0]
+      const seed = seedManualChoices(
+        model,
+        plan,
+        state.targets,
+        state.qualityOverrides,
+      )
+      targets = state.targets.map((target) => {
+        const lock = seed.targetLocks[target.itemId]
+        return lock ? { ...target, lock } : target
+      })
+      manualChoices = { ...state.manualChoices, ...seed.choices }
+    }
+
     set({
       craftStrategy,
+      targets,
+      pricingModel: null,
+      manualChoices,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
+
+    if (state.targets.length > 0) {
+      schedulePricingRefresh(0)
+    }
+    if (canSeed) {
+      // Defer one tick so leaving MANUAL in the same turn cancels the seed recalc.
+      scheduleManualRecalc(0)
+    }
   },
 
   setQualityOverride: (itemId, hq) => {
@@ -455,20 +833,142 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
     }
     set({
       qualityOverrides,
+      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
+    schedulePricingRefresh()
+    scheduleManualRecalc()
   },
 
   clearQualityOverrides: () => {
     const state = get()
     set({
       qualityOverrides: {},
+      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
+    schedulePricingRefresh()
+    scheduleManualRecalc()
+  },
+
+  setManualChoice: (itemId, mode) => {
+    const state = get()
+    set({
+      manualChoices: { ...state.manualChoices, [itemId]: mode },
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+    scheduleManualRecalc()
+  },
+
+  clearManualChoices: () => {
+    const state = get()
+    set({
+      manualChoices: {},
+      dirty: state.plans.length > 0,
+      stale: false,
+      itemsUnavailable: null,
+    })
+    scheduleManualRecalc()
+  },
+
+  compareManual: async (itemId, hq) => {
+    const state = get()
+    // Guard first: exactly one comparison may own the worker at a time.
+    if (state.manualComparing) {
+      return { buy: null, craft: null, error: 'busy' }
+    }
+    if (!state.model) {
+      return { buy: null, craft: null, error: 'no-model' }
+    }
+
+    const hadPendingRecalc = manualRecalcRequested || recalcTimer !== null
+    invalidateRecalc()
+    manualRecalcRequested = false
+    const runToken = ++compareRunToken
+    set({ manualComparing: true })
+
+    const result: ManualComparison = { buy: null, craft: null }
+    let failure: string | undefined
+    let failures = 0
+
+    try {
+      const base = buildPlanRequest({
+        homeWorldId: state.homeWorldId,
+        targets: state.targets,
+        maxMoves: state.maxMoves,
+        includeVendors: state.includeVendors,
+        craftStrategy: 'MANUAL',
+        manualChoices: state.manualChoices,
+        qualityOverrides: state.qualityOverrides,
+        model: state.model,
+        plan: state.plans[state.selectedPlan] ?? state.plans[0] ?? null,
+      })
+      const modes: ManualMode[] = canCraft(state.model, itemId, hq)
+        ? ['BUY', 'CRAFT']
+        : ['BUY']
+
+      // The worker accepts one solve at a time; run the two scenario solves
+      // sequentially and never touch the main plan state.
+      for (const mode of modes) {
+        let sideSucceeded = false
+        try {
+          if (!(await waitForIdleSolver())) {
+            throw new Error('solver busy')
+          }
+          const body: PlanRequest = {
+            ...base,
+            locks: { ...base.locks, [String(itemId)]: mode },
+          }
+          const model = await fetchPlanModel(body)
+          const outcome = await solveInWorker(model, {
+            maxMoves: body.maxMoves,
+            timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
+            budgetMs: defaultBudgetMs(body.maxMoves),
+            limits: resolveLimits(state.meta?.limits, state.meta?.routeCost),
+          })
+          if (outcome.cancelled) {
+            failure = 'cancelled'
+          } else if (outcome.plans.length > 0) {
+            const cheapest = outcome.plans.reduce(
+              (min, plan) => Math.min(min, plan.totalCost),
+              Number.POSITIVE_INFINITY,
+            )
+            if (Number.isFinite(cheapest)) {
+              if (mode === 'BUY') {
+                result.buy = cheapest
+              } else {
+                result.craft = cheapest
+              }
+              sideSucceeded = true
+            }
+          }
+        } catch (caught) {
+          failure = caught instanceof Error ? caught.message : 'error'
+        }
+        if (!sideSucceeded) {
+          failures += 1
+        }
+      }
+    } finally {
+      // A newer run must keep ownership; only the current token may clear it.
+      if (compareRunToken === runToken) {
+        set({ manualComparing: false })
+        if (hadPendingRecalc) {
+          scheduleManualRecalc()
+        }
+      }
+    }
+
+    if (failures > 0) {
+      result.error = failure ?? 'incomplete'
+    }
+    return result
   },
 
   dismissItemsUnavailable: () => {
@@ -493,33 +993,28 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
     if (state.targets.length === 0) {
       return
     }
+    if (state.manualComparing) {
+      return
+    }
     if (state.status === 'loading' || state.isRefreshing || state.solverProgress) {
       return
     }
 
     const requestedMoves = state.maxMoves
-    const locks: Record<string, ApiLockMode> = {}
-    for (const target of state.targets) {
-      if (target.lock !== 'AUTO') {
-        locks[String(target.itemId)] = target.lock
-      }
-    }
-
-    const body: PlanRequest = {
+    const uiStrategy = state.craftStrategy
+    const body = buildPlanRequest({
       homeWorldId: state.homeWorldId,
-      targets: state.targets.map((target) => ({
-        itemId: target.itemId,
-        quantity: target.quantity,
-        quality: target.quality,
-      })),
+      targets: state.targets,
       maxMoves: state.maxMoves,
       includeVendors: state.includeVendors,
-      locks,
-      refresh: options?.refresh ?? false,
-      craftStrategy: state.craftStrategy,
-      allowCraftFallback: options?.allowCraftFallback ?? false,
+      craftStrategy: uiStrategy,
+      manualChoices: state.manualChoices,
       qualityOverrides: state.qualityOverrides,
-    }
+      model: state.model,
+      plan: state.plans[state.selectedPlan] ?? state.plans[0] ?? null,
+      refresh: options?.refresh ?? false,
+      allowCraftFallback: options?.allowCraftFallback ?? false,
+    })
     const key = requestKey(body)
     const hasPlans = state.plans.length > 0
 
@@ -528,59 +1023,13 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       isRefreshing: hasPlans,
       error: null,
       stale: false,
-      solverTruncated: false,
       itemsUnavailable: null,
     })
 
     try {
-      if (options?.server) {
-        const response = await fetchPlans(body)
-        const computedAt = Date.now()
-        const plans = response.plans ?? []
-        cachedResult = {
-          key,
-          pricesAsOf: response.pricesAsOf,
-          marketDataAsOf: response.marketDataAsOf ?? null,
-          computedAt,
-          plans,
-          warnings: response.warnings ?? [],
-          mode: 'server',
-          truncated: false,
-          strategy: response.craftStrategy ?? body.craftStrategy ?? 'AUTO',
-          qualityOverrides: body.qualityOverrides ?? {},
-        }
-        set({
-          plans,
-          pricesAsOf: response.pricesAsOf,
-          marketDataAsOf: response.marketDataAsOf ?? null,
-          computedAt,
-          warnings: response.warnings ?? [],
-          selectedPlan: 0,
-          status: 'success',
-          isRefreshing: false,
-          dirty: false,
-          stale: false,
-          solverMode: 'server',
-          solverTruncated: false,
-          error: null,
-          resultStrategy: cachedResult.strategy,
-          resultQualityOverrides: cachedResult.qualityOverrides,
-          itemsUnavailable: null,
-        })
-
-        void fetchPlanModel(body)
-          .then((model) => {
-            set(materialState(model, get().qualityOverrides))
-          })
-          .catch(() => {
-            // The server fallback still works without the material list.
-          })
-        return
-      }
-
       const model = await fetchPlanModel(body)
 
-      set(materialState(model, get().qualityOverrides))
+      set({ ...materialState(model, get().qualityOverrides), model })
 
       if (
         cachedResult &&
@@ -599,10 +1048,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
           isRefreshing: false,
           dirty: false,
           stale: true,
-          solverMode: cachedResult.mode,
-          solverTruncated: cachedResult.truncated,
           error: null,
-          resultStrategy: cachedResult.strategy,
+          resultStrategy: uiStrategy,
           resultQualityOverrides: cachedResult.qualityOverrides,
           itemsUnavailable: null,
         })
@@ -641,9 +1088,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         computedAt,
         plans: outcome.plans,
         warnings: model.warnings ?? [],
-        mode: 'wasm',
-        truncated: outcome.truncated,
-        strategy: model.craftStrategy ?? body.craftStrategy ?? 'AUTO',
+        strategy: uiStrategy,
         qualityOverrides: body.qualityOverrides ?? {},
       }
 
@@ -658,10 +1103,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
         isRefreshing: false,
         dirty: false,
         stale: false,
-        solverMode: 'wasm',
-        solverTruncated: outcome.truncated,
         error: null,
-        resultStrategy: cachedResult.strategy,
+        resultStrategy: uiStrategy,
         resultQualityOverrides: cachedResult.qualityOverrides,
         itemsUnavailable: null,
       })
@@ -691,4 +1134,5 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
       set({ solverProgress: null })
     }
   },
-}))
+  }
+})

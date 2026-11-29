@@ -24,7 +24,7 @@ test('HQ target shows quality badges and the craft tree', async ({ page }) => {
   await search.fill('walnut')
   await page.getByRole('button', { name: 'Add Walnut Lumber' }).click()
 
-  await page.getByLabel('Quality: Walnut Lumber').selectOption('HQ')
+  await page.getByRole('radio', { name: 'HQ' }).first().check()
   await page.getByRole('button', { name: 'Calculate plan' }).click()
 
   await expect(page.getByText('Craft and purchase tree')).toBeVisible({ timeout: 40_000 })

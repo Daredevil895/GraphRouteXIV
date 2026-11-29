@@ -4,7 +4,6 @@ import type {
   MetaResponse,
   PlanModelResponse,
   PlanRequest,
-  PlanResponse,
   UnavailableItem,
 } from './types'
 
@@ -201,15 +200,6 @@ export function searchItems(query: string, signal?: AbortSignal): Promise<ItemSu
 
 export function fetchItem(itemId: number, signal?: AbortSignal): Promise<ItemDetails> {
   return request<ItemDetails>(`/api/v1/items/${itemId}`, { signal })
-}
-
-export function fetchPlans(body: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
-  return request<PlanResponse>('/api/v1/plans', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  })
 }
 
 export function fetchPlanModel(

@@ -10,7 +10,6 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "compare": "FFXIV_COMPARE=1 vitest run src/test/compare.integration.test.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchPlans, parseRetryAfterMs } from '../api/client'
+import { fetchPlanModel, parseRetryAfterMs } from '../api/client'
 import type { PlanRequest } from '../api/types'
 
 const request: PlanRequest = {
@@ -56,7 +56,7 @@ describe('POST retry on 503', () => {
       .mockResolvedValueOnce(jsonResponse({ pricesAsOf: '2026-11-28T00:00:00Z', plans: [], warnings: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const pending = fetchPlans(request)
+    const pending = fetchPlanModel(request)
     await Promise.resolve()
     await vi.advanceTimersByTimeAsync(1_000)
     const result = await pending
@@ -73,7 +73,7 @@ describe('POST retry on 503', () => {
       .mockResolvedValueOnce(jsonResponse({ pricesAsOf: 'now', plans: [], warnings: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const pending = fetchPlans(request)
+    const pending = fetchPlanModel(request)
     await Promise.resolve()
     await vi.advanceTimersByTimeAsync(4_999)
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -90,7 +90,7 @@ describe('POST retry on 503', () => {
       .mockResolvedValueOnce(problemResponse(503, { 'Retry-After': '2' }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const pending = fetchPlans(request)
+    const pending = fetchPlanModel(request)
     const assertion = expect(pending).rejects.toMatchObject({
       status: 503,
       retryAfterSec: 2,

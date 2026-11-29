@@ -93,15 +93,6 @@
   margin-top: 8px;
 }
 
-.serverButton {
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.serverButton:hover:not(:disabled) {
-  color: var(--text);
-}
-
 .materials {
   padding: 8px 10px;
   border: 1px solid var(--border);

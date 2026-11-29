@@ -8,6 +8,7 @@ import { formatDateTime, formatDateTimeSeconds } from '../../lib/format'
 import { getHomeWorlds } from '../../lib/worlds'
 import { FALLBACK_MAX_RUNS_PER_RECIPE } from '../../solver/limits'
 import { usePlannerStore, type AppError } from '../../store/planner'
+import { ManualPanel } from './ManualPanel'
 import { ParetoList } from './ParetoList'
 import { PlanDetails } from './PlanDetails'
 import { UnavailableDialog } from './UnavailableDialog'
@@ -19,7 +20,6 @@ interface ErrorNoticeProps {
   maxRunsPerRecipe: number
   onRetry: () => void
   onRaiseLimit: (moves: number) => void
-  onServer?: () => void
 }
 
 function ErrorNotice({
@@ -28,7 +28,6 @@ function ErrorNotice({
   maxRunsPerRecipe,
   onRetry,
   onRaiseLimit,
-  onServer,
 }: ErrorNoticeProps) {
   const { t } = useTranslation()
   const current = error.maxMoves ?? 0
@@ -65,11 +64,6 @@ function ErrorNotice({
           <button type="button" className="btn" onClick={onRetry}>
             {t('errors.retry')}
           </button>
-          {onServer && error.kind === 'solver' ? (
-            <button type="button" className="btn" onClick={onServer}>
-              {t('settings.serverFallback')}
-            </button>
-          ) : null}
         </div>
       </div>
     </div>
@@ -91,8 +85,6 @@ export function ResultsPanel() {
   const marketDataAsOf = usePlannerStore((store) => store.marketDataAsOf)
   const computedAt = usePlannerStore((store) => store.computedAt)
   const stale = usePlannerStore((store) => store.stale)
-  const solverMode = usePlannerStore((store) => store.solverMode)
-  const solverTruncated = usePlannerStore((store) => store.solverTruncated)
   const selectPlan = usePlannerStore((store) => store.selectPlan)
   const calculate = usePlannerStore((store) => store.calculate)
   const setMaxMoves = usePlannerStore((store) => store.setMaxMoves)
@@ -102,6 +94,7 @@ export function ResultsPanel() {
   const resultQualityOverrides = usePlannerStore((store) => store.resultQualityOverrides)
   const resultStrategy = usePlannerStore((store) => store.resultStrategy)
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
+  const model = usePlannerStore((store) => store.model)
   const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
   const setTargetQuality = usePlannerStore((store) => store.setTargetQuality)
   const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
@@ -115,7 +108,7 @@ export function ResultsPanel() {
   const maxMovesLimit = meta?.limits?.maxMoves ?? 20
   const maxRunsPerRecipe =
     meta?.limits?.maxRunsPerRecipe ?? FALLBACK_MAX_RUNS_PER_RECIPE
-  const allWarnings = (solverTruncated ? [t('results.partialSolve'), ...warnings] : warnings)
+  const allWarnings = warnings
     .filter(
       (warning) =>
         !(warning.includes('HQ crafting chance') && (plan?.crafts.length ?? 0) === 0),
@@ -207,7 +200,6 @@ export function ResultsPanel() {
               setMaxMoves(moves)
               void calculate()
             }}
-            onServer={() => void calculate({ server: true })}
           />
         </div>
       </section>
@@ -228,9 +220,6 @@ export function ResultsPanel() {
           <p className="hint">{t('results.subtitle')}</p>
         </div>
         <div className={styles.headMeta}>
-          {solverMode === 'server' ? (
-            <span className="badge">{t('results.serverMode')}</span>
-          ) : null}
           {resultStrategy ? (
             <span className="badge">{t(`strategy.${resultStrategy}`)}</span>
           ) : null}
@@ -274,7 +263,6 @@ export function ResultsPanel() {
             setMaxMoves(moves)
             void calculate()
           }}
-          onServer={() => void calculate({ server: true })}
         />
       ) : null}
 
@@ -290,6 +278,8 @@ export function ResultsPanel() {
           </ul>
         </div>
       ) : null}
+
+      {craftStrategy === 'MANUAL' && model ? <ManualPanel /> : null}
 
       <div className={styles.grid}>
         <ParetoList plans={plans} selected={selectedPlan} onSelect={selectPlan} />
