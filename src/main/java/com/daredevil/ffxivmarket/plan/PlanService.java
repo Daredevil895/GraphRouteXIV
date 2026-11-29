@@ -30,14 +30,11 @@ import com.daredevil.ffxivmarket.catalog.repo.VendorOfferRepository;
 import com.daredevil.ffxivmarket.common.BadRequestException;
 import com.daredevil.ffxivmarket.common.NotFoundException;
 import com.daredevil.ffxivmarket.common.PlanBusyException;
-import com.daredevil.ffxivmarket.common.PlanInfeasibleException;
 import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
 import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
-import com.daredevil.ffxivmarket.optimize.CpSatPlanner;
 import com.daredevil.ffxivmarket.optimize.LotFilter;
-import com.daredevil.ffxivmarket.optimize.ParetoFilter;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -54,11 +51,8 @@ public class PlanService {
     private final ItemRepository itemRepository;
     private final VendorOfferRepository vendorOffers;
     private final VendorNpcRepository vendorNpcs;
-    private final CpSatPlanner planner;
     private final MarketProperties marketProperties;
     private final Timer planTimer;
-    private final java.util.concurrent.Semaphore solvePermits;
-    private final long queueTimeoutMillis;
     private final Semaphore modelPermits;
     private final long modelQueueTimeoutMillis;
     private final PlannerProperties plannerProperties;
@@ -70,7 +64,6 @@ public class PlanService {
                        ItemRepository itemRepository,
                        VendorOfferRepository vendorOffers,
                        VendorNpcRepository vendorNpcs,
-                       CpSatPlanner planner,
                        MarketProperties marketProperties,
                        PlannerProperties plannerProperties,
                        MeterRegistry meterRegistry) {
@@ -80,30 +73,18 @@ public class PlanService {
         this.itemRepository = itemRepository;
         this.vendorOffers = vendorOffers;
         this.vendorNpcs = vendorNpcs;
-        this.planner = planner;
         this.marketProperties = marketProperties;
         this.plannerProperties = plannerProperties;
         this.planTimer = Timer.builder("plan.total")
-                .description("Time spent building and solving a plan")
+                .description("Time spent building a solver model")
                 .register(meterRegistry);
         this.treeSize = io.micrometer.core.instrument.DistributionSummary
                 .builder("plan.recipe.items")
                 .description("Number of unique items in the recipe graph")
                 .register(meterRegistry);
-        this.solvePermits = new java.util.concurrent.Semaphore(
-                Math.max(1, plannerProperties.maxConcurrentSolves()), true);
-        this.queueTimeoutMillis = Math.max(1, plannerProperties.queueTimeoutMillis());
         this.modelPermits = new Semaphore(
                 Math.max(1, plannerProperties.maxConcurrentModels()), true);
         this.modelQueueTimeoutMillis = Math.max(1, plannerProperties.modelQueueTimeoutMillis());
-        io.micrometer.core.instrument.Gauge.builder(
-                        "planner.permits.available", solvePermits, semaphore -> semaphore.availablePermits())
-                .description("Free solver slots")
-                .register(meterRegistry);
-        io.micrometer.core.instrument.Gauge.builder(
-                        "planner.queue.length", solvePermits, semaphore -> semaphore.getQueueLength())
-                .description("Requests waiting for a solver slot")
-                .register(meterRegistry);
         io.micrometer.core.instrument.Gauge.builder(
                         "planner.model.permits.available", modelPermits, Semaphore::availablePermits)
                 .description("Free /plans/model slots")
@@ -112,10 +93,6 @@ public class PlanService {
                         "planner.model.queue.length", modelPermits, Semaphore::getQueueLength)
                 .description("Requests waiting for a /plans/model slot")
                 .register(meterRegistry);
-    }
-
-    public PlanDtos.PlanResponse plan(PlanDtos.PlanRequest request) {
-        return planTimer.record(() -> planInternal(request));
     }
 
     public PlanDtos.PlanModelResponse planModel(PlanDtos.PlanRequest request) {
@@ -127,52 +104,6 @@ public class PlanService {
                 modelPermits.release();
             }
         });
-    }
-
-    private PlanDtos.PlanResponse planInternal(PlanDtos.PlanRequest request) {
-        // SEC-01: hold a solver permit for preparation as well. Preparing a plan reads the
-        // catalog and may call Universalis, which used to be unbounded by any semaphore.
-        acquirePermit();
-        try {
-            PreparedPlan prepared = prepare(request);
-            List<PlanModels.PlannerOption> options =
-                    ParetoFilter.nonDominated(planner.solve(toInput(prepared)));
-            if (options.isEmpty()) {
-                throw new PlanInfeasibleException(
-                        "No feasible plan within " + prepared.maxMoves()
-                                + " moves. Try raising maxMoves or adding worlds.");
-            }
-
-            Map<Integer, PlanModels.RecipeDef> recipeById = prepared.graph().recipes().stream()
-                    .collect(toMap(PlanModels.RecipeDef::id, recipe -> recipe));
-
-            List<PlanDtos.PlanOption> plans = options.stream()
-                    .map(option -> toOption(
-                            option,
-                            prepared.itemNames(),
-                            prepared.worldsById(),
-                            recipeById,
-                            prepared.vendorPrices(),
-                            prepared.vendorOffers()))
-                    .toList();
-
-            List<String> warnings = new ArrayList<>(warnings(prepared));
-            if (plans.stream().anyMatch(plan -> !plan.provenOptimal())) {
-                warnings.add("At least one plan was not proven optimal within the solver time limit"
-                        + " (provenOptimal=false); a cheaper plan may exist.");
-            }
-
-            return new PlanDtos.PlanResponse(
-                    prepared.snapshot().fetchedAt().truncatedTo(ChronoUnit.MILLIS),
-                    marketDataAsOf(prepared.snapshot()),
-                    prepared.strategy().name(),
-                    prepared.home().id(),
-                    prepared.maxMoves(),
-                    plans,
-                    List.copyOf(warnings));
-        } finally {
-            solvePermits.release();
-        }
     }
 
     private PlanDtos.PlanModelResponse modelInternal(PlanDtos.PlanRequest request) {
@@ -296,10 +227,6 @@ public class PlanService {
         if (!EU_DATA_CENTERS.contains(home.dataCenterId())) {
             throw new BadRequestException("Home world must be in Chaos or Light");
         }
-        Set<Integer> materiaWorlds = worldsById.values().stream()
-                .filter(world -> "materia".equals(world.dataCenterId()))
-                .map(Rows.World::id)
-                .collect(java.util.stream.Collectors.toSet());
 
         // B3: reject unknown target ids before any provider request, not with a 502.
         Map<Integer, ItemEntity> targetEntities = itemRepository.findAllById(targets.keySet()).stream()
@@ -502,8 +429,6 @@ public class PlanService {
                 maxMoves,
                 worldsById,
                 home,
-                materiaWorlds,
-                resolution.craftOnly(),
                 activeGraph,
                 itemNames,
                 canBeHq,
@@ -515,10 +440,6 @@ public class PlanService {
                 Map.copyOf(ingredientQuality),
                 Map.copyOf(qualityOverrides),
                 strategy);
-    }
-
-    private void acquirePermit() {
-        acquirePermit(solvePermits, queueTimeoutMillis);
     }
 
     private void acquirePermit(Semaphore permits, long timeoutMillis) {
@@ -544,118 +465,6 @@ public class PlanService {
                 .max(Instant::compareTo)
                 .map(instant -> instant.truncatedTo(ChronoUnit.MILLIS))
                 .orElse(null);
-    }
-
-    private static PlanModels.PlannerInput toInput(PreparedPlan prepared) {
-        return new PlanModels.PlannerInput(
-                prepared.graph(),
-                prepared.lots(),
-                prepared.vendorPrices(),
-                prepared.craftOnly(),
-                prepared.materiaWorlds(),
-                prepared.home().id(),
-                prepared.maxMoves(),
-                prepared.demand(),
-                prepared.ingredientQuality());
-    }
-
-    private PlanDtos.PlanOption toOption(PlanModels.PlannerOption option,
-                                         Map<Integer, String> itemNames,
-                                         Map<Integer, Rows.World> worldsById,
-                                         Map<Integer, PlanModels.RecipeDef> recipeById,
-                                         Map<Integer, Long> vendorPrices,
-                                         List<PlanDtos.VendorOfferView> vendorOffers) {
-        List<PlanDtos.Purchase> purchases = new ArrayList<>();
-        for (PlanModels.SelectedLot selected : option.lots()) {
-            PlanModels.Lot lot = selected.lot();
-            Rows.World world = worldsById.get(lot.worldId());
-            purchases.add(new PlanDtos.Purchase(
-                    lot.worldId(),
-                    world == null ? String.valueOf(lot.worldId()) : world.name(),
-                    lot.sku().itemId(),
-                    name(itemNames, lot.sku().itemId()),
-                    selected.quantity(),
-                    lot.pricePerUnit(),
-                    (long) lot.pricePerUnit() * selected.quantity(),
-                    lot.sku().hq(),
-                    null));
-        }
-        for (Map.Entry<Integer, Integer> vendor : option.vendorQuantities().entrySet()) {
-            PlanDtos.VendorOfferView chosen = vendorOffers.stream()
-                    .filter(offer -> offer.itemId() == vendor.getKey())
-                    .min(Comparator.comparingLong(PlanDtos.VendorOfferView::price)
-                            .thenComparingInt(offer -> locationRank(offer.vendor()))
-                            .thenComparingInt(offer -> offer.vendor() == null
-                                    ? 0
-                                    : offer.vendor().zoneId())
-                            .thenComparingInt(offer -> offer.vendor() == null
-                                    ? 0
-                                    : offer.vendor().npcId()))
-                    .orElse(null);
-            long unitPrice = chosen == null
-                    ? vendorPrices.getOrDefault(vendor.getKey(), 0L)
-                    : chosen.price();
-            purchases.add(new PlanDtos.Purchase(
-                    0,
-                    "NPC vendor",
-                    vendor.getKey(),
-                    name(itemNames, vendor.getKey()),
-                    vendor.getValue(),
-                    (int) unitPrice,
-                    unitPrice * vendor.getValue(),
-                    false,
-                    chosen == null ? null : chosen.vendor()));
-        }
-        purchases.sort(Comparator.comparing(PlanDtos.Purchase::world)
-                .thenComparing(PlanDtos.Purchase::itemName));
-
-        List<PlanDtos.CraftStep> crafts = option.recipeRuns().stream()
-                .map(run -> {
-                    PlanModels.RecipeDef recipe = recipeById.get(run.recipeId());
-                    return new PlanDtos.CraftStep(
-                            recipe.resultItemId(),
-                            name(itemNames, recipe.resultItemId()),
-                            recipe.id(),
-                            run.hq(),
-                            run.times(),
-                            recipe.yield(),
-                            run.times() * recipe.yield(),
-                            recipe.ingredients().stream()
-                                    .map(ingredient -> new PlanDtos.CraftIngredient(
-                                            ingredient.itemId(),
-                                            name(itemNames, ingredient.itemId()),
-                                            ingredient.amount()))
-                                    .toList());
-                })
-                .sorted(Comparator.comparing(PlanDtos.CraftStep::itemName)
-                        .thenComparing(PlanDtos.CraftStep::hq))
-                .toList();
-
-        List<PlanDtos.Leftover> leftovers = option.leftovers().entrySet().stream()
-                .map(entry -> new PlanDtos.Leftover(
-                        entry.getKey().itemId(),
-                        name(itemNames, entry.getKey().itemId()),
-                        entry.getValue(),
-                        entry.getKey().hq()))
-                .sorted(Comparator.comparing(PlanDtos.Leftover::itemName)
-                        .thenComparing(PlanDtos.Leftover::hq))
-                .toList();
-
-        List<String> worlds = option.worlds().stream()
-                .map(id -> {
-                    Rows.World world = worldsById.get(id);
-                    return world == null ? String.valueOf(id) : world.name();
-                })
-                .toList();
-
-        return new PlanDtos.PlanOption(
-                option.moves(),
-                option.totalCost(),
-                option.provenOptimal(),
-                List.copyOf(purchases),
-                crafts,
-                leftovers,
-                worlds);
     }
 
     private static String name(Map<Integer, String> names, int itemId) {
@@ -809,8 +618,6 @@ public class PlanService {
             int maxMoves,
             Map<Integer, Rows.World> worldsById,
             Rows.World home,
-            Set<Integer> materiaWorlds,
-            Set<Integer> craftOnly,
             PlanModels.RecipeGraph graph,
             Map<Integer, String> itemNames,
             Map<Integer, Boolean> canBeHq,

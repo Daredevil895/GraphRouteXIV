@@ -30,7 +30,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void malformedJsonIsProblemJsonBadRequest() throws Exception {
-        mockMvc.perform(post("/api/v1/plans")
+        mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{"))
                 .andExpect(status().isBadRequest())
@@ -41,7 +41,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void wrongFieldTypeIsProblemJsonBadRequest() throws Exception {
-        mockMvc.perform(post("/api/v1/plans")
+        mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"homeWorldId":"abc","targets":[{"itemId":5371,"quantity":1}]}
@@ -55,7 +55,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void nonNumericLockKeyIsProblemJsonBadRequest() throws Exception {
-        mockMvc.perform(post("/api/v1/plans")
+        mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"homeWorldId":39,"targets":[{"itemId":5371,"quantity":1}],
@@ -69,7 +69,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void emptyBodyIsProblemJsonBadRequest() throws Exception {
-        mockMvc.perform(post("/api/v1/plans")
+        mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
@@ -79,7 +79,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void unsupportedMediaTypeIsProblemJson() throws Exception {
-        mockMvc.perform(post("/api/v1/plans")
+        mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("homeWorldId=39"))
                 .andExpect(status().isUnsupportedMediaType())
@@ -90,7 +90,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void unsupportedMethodIsProblemJson() throws Exception {
-        mockMvc.perform(get("/api/v1/plans"))
+        mockMvc.perform(get("/api/v1/plans/model"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("method_not_allowed"))

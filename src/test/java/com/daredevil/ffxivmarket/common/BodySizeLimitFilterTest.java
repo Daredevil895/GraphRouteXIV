@@ -17,7 +17,7 @@ class BodySizeLimitFilterTest {
     @Test
     void contentLengthAboveLimitIsRejectedWithoutReadingTheBody() throws Exception {
         BodySizeLimitFilter filter = new BodySizeLimitFilter(new HttpProperties(LIMIT));
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans/model");
         request.setContent(new byte[8 * 1024 * 1024]);
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicBoolean chainCalled = new AtomicBoolean();
@@ -34,7 +34,7 @@ class BodySizeLimitFilterTest {
     @Test
     void chunkedBodyWithoutContentLengthIsStoppedWhileStreaming() throws Exception {
         BodySizeLimitFilter filter = new BodySizeLimitFilter(new HttpProperties(LIMIT));
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans") {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans/model") {
             @Override
             public int getContentLength() {
                 return -1;
@@ -58,7 +58,7 @@ class BodySizeLimitFilterTest {
     @Test
     void bodyWithinLimitReachesTheChain() throws Exception {
         BodySizeLimitFilter filter = new BodySizeLimitFilter(new HttpProperties(LIMIT));
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/plans/model");
         request.setContent(new byte[100]);
         MockHttpServletResponse response = new MockHttpServletResponse();
 

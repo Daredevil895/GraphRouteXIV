@@ -34,7 +34,7 @@ class MetaControllerTest {
         mockMvc = MockMvcBuilders
                 .standaloneSetup(new MetaController(
                         catalog,
-                        new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
+                        new PlannerProperties(40, 250, 20, 4, 10000),
                         new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000)))
                 .build();
     }

@@ -33,7 +33,6 @@ import com.daredevil.ffxivmarket.config.MarketProperties;
 import com.daredevil.ffxivmarket.config.PlannerProperties;
 import com.daredevil.ffxivmarket.market.MarketService;
 import com.daredevil.ffxivmarket.market.MarketModels;
-import com.daredevil.ffxivmarket.optimize.CpSatPlanner;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -44,7 +43,6 @@ class PlanServiceValidationTest {
     private final RecipeGraphService graphService = mock(RecipeGraphService.class);
     private final MarketService market = mock(MarketService.class);
     private final ItemRepository itemRepository = mock(ItemRepository.class);
-    private final CpSatPlanner planner = mock(CpSatPlanner.class);
     private final VendorOfferRepository vendorOffers = mock(VendorOfferRepository.class);
     private final VendorNpcRepository vendorNpcs = mock(VendorNpcRepository.class);
 
@@ -55,9 +53,8 @@ class PlanServiceValidationTest {
             itemRepository,
             vendorOffers,
             vendorNpcs,
-            planner,
             new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
-            new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
+            new PlannerProperties(40, 250, 20, 1, 200),
             new SimpleMeterRegistry());
 
     @Test
@@ -68,21 +65,21 @@ class PlanServiceValidationTest {
         }
         PlanDtos.PlanRequest request = request(39, targets, 4);
 
-        assertThatThrownBy(() -> service.plan(request))
+        assertThatThrownBy(() -> service.planModel(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("40");
     }
 
     @Test
     void rejectsMaxMovesAboveLimit() {
-        assertThatThrownBy(() -> service.plan(request(39, targets(5371), 99)))
+        assertThatThrownBy(() -> service.planModel(request(39, targets(5371), 99)))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("maxMoves");
     }
 
     @Test
     void rejectsNegativeMaxMoves() {
-        assertThatThrownBy(() -> service.plan(request(39, targets(5371), -5)))
+        assertThatThrownBy(() -> service.planModel(request(39, targets(5371), -5)))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("maxMoves");
     }
@@ -92,7 +89,7 @@ class PlanServiceValidationTest {
         givenWorlds();
         when(itemRepository.findAllById(any())).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.plan(request(39, targets(999999), 4)))
+        assertThatThrownBy(() -> service.planModel(request(39, targets(999999), 4)))
                 .isInstanceOf(NotFoundException.class)
                 .hasMessageContaining("999999");
         verify(market, never()).snapshot(any(), anyBoolean());
@@ -106,7 +103,7 @@ class PlanServiceValidationTest {
         when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
                 Set.of(198), Map.of(), List.of(), Map.of(198, 1)));
 
-        assertThatThrownBy(() -> service.plan(request(39, targets(198), 4)))
+        assertThatThrownBy(() -> service.planModel(request(39, targets(198), 4)))
                 .isInstanceOfSatisfying(ItemsUnavailableException.class, exception -> {
                     assertThat(exception.getItems()).singleElement().satisfies(item -> {
                         assertThat(item.itemId()).isEqualTo(198);
@@ -123,7 +120,7 @@ class PlanServiceValidationTest {
         ItemEntity crayfishBall = item(2588, "Crayfish Ball", true, false, false);
         when(itemRepository.findAllById(any())).thenReturn(List.of(crayfishBall));
 
-        assertThatThrownBy(() -> service.plan(request(
+        assertThatThrownBy(() -> service.planModel(request(
                 39, List.of(new PlanDtos.Target(2588, 1, "HQ")), 4)))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("cannot be HQ");
@@ -137,7 +134,7 @@ class PlanServiceValidationTest {
         PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
                 39, targets(2588), 4, true, null, false, null, null, Map.of(2588, "HQ"));
 
-        assertThatThrownBy(() -> service.plan(request))
+        assertThatThrownBy(() -> service.planModel(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("cannot be HQ");
     }
@@ -162,24 +159,12 @@ class PlanServiceValidationTest {
                         List.of(new MarketModels.Listing(
                                 39, "Omega", 10, 5, false, Instant.parse("2026-11-27T21:00:00Z")))))));
 
-        PlanService realSolverService = new PlanService(
-                catalog,
-                graphService,
-                market,
-                itemRepository,
-                mock(VendorOfferRepository.class),
-                mock(VendorNpcRepository.class),
-                new CpSatPlanner(),
-                new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
-                new PlannerProperties(2, 15000, 40, 250, 20, 4, 10000),
-                new SimpleMeterRegistry());
+        PlanDtos.PlanModelResponse model = service.planModel(request(39, targets(8032), 4));
 
-        PlanDtos.PlanResponse response = realSolverService.plan(request(39, targets(8032), 4));
-
-        assertThat(response.plans()).isNotEmpty();
-        assertThat(response.plans().getLast().crafts()).singleElement().satisfies(craft -> {
-            assertThat(craft.itemId()).isEqualTo(8032);
-            assertThat(craft.hq()).isFalse();
+        assertThat(model.recipes()).singleElement().satisfies(recipeModel -> {
+            assertThat(recipeModel.resultItemId()).isEqualTo(8032);
+            assertThat(recipeModel.ingredients()).singleElement()
+                    .satisfies(ingredient -> assertThat(ingredient.itemId()).isEqualTo(7612));
         });
     }
 
@@ -191,36 +176,12 @@ class PlanServiceValidationTest {
         when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
                 Set.of(198), Map.of(), List.of(), Map.of(198, 1)));
 
-        assertThatThrownBy(() -> service.plan(request(39, targets(198), 4)))
+        assertThatThrownBy(() -> service.planModel(request(39, targets(198), 4)))
                 .isInstanceOfSatisfying(ItemsUnavailableException.class, exception -> {
                     assertThat(exception.isCanCraftFallback()).isFalse();
                     assertThat(exception.getItems()).singleElement()
                             .satisfies(item -> assertThat(item.reason()).isEqualTo("NOT_TRADEABLE"));
                 });
-    }
-
-    @Test
-    void planResponseEchoesParamsFiltersParetoAndWarnsAboutUnprovenPlans() {
-        givenWorlds();
-        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
-        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
-        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
-                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
-        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
-                Instant.parse("2026-11-27T21:41:08.973738642Z"), Map.of()));
-        when(planner.solve(any())).thenReturn(List.of(
-                option(2, 100, false),
-                option(3, 150, false),
-                option(4, 90, false)));
-
-        PlanDtos.PlanResponse response = service.plan(request(39, targets(5371), 4));
-
-        assertThat(response.homeWorldId()).isEqualTo(39);
-        assertThat(response.maxMoves()).isEqualTo(4);
-        assertThat(response.pricesAsOf()).isEqualTo(Instant.parse("2026-11-27T21:41:08.973Z"));
-        assertThat(response.plans()).extracting(PlanDtos.PlanOption::moves).containsExactly(2, 4);
-        assertThat(response.plans().getFirst().provenOptimal()).isFalse();
-        assertThat(response.warnings()).anyMatch(warning -> warning.contains("not proven optimal"));
     }
 
     @Test
@@ -238,15 +199,6 @@ class PlanServiceValidationTest {
         VendorNpcEntity noLocation = npc(1054637, "Rarkorgor", "Limsa Lominsa Upper Decks", null, null);
         VendorNpcEntity withLocation = npc(1000168, "Bango Zango", "Limsa Lominsa Lower Decks", 10.0, 11.43);
         when(vendorNpcs.findAllById(any())).thenReturn(List.of(noLocation, withLocation));
-        when(planner.solve(any())).thenReturn(List.of(new PlanModels.PlannerOption(
-                0,
-                180,
-                true,
-                List.of(),
-                Map.of(4868, 5),
-                List.of(),
-                Map.of(),
-                List.of(39))));
 
         PlanDtos.PlanModelResponse model = service.planModel(request(39, targets(4868), 4));
         List<PlanDtos.VendorModel> offers = model.vendors().stream()
@@ -258,16 +210,6 @@ class PlanServiceValidationTest {
         assertThat(offers.getFirst().vendor().zone()).isEqualTo("Limsa Lominsa Lower Decks");
         assertThat(offers.getFirst().vendor().x()).isEqualTo(10.0);
         assertThat(offers.getLast().vendor().zoneId()).isZero();
-
-        PlanDtos.PlanResponse plan = service.plan(request(39, targets(4868), 4));
-        PlanDtos.Purchase vendorPurchase = plan.plans().getFirst().purchases().stream()
-                .filter(purchase -> purchase.vendor() != null)
-                .findFirst()
-                .orElseThrow();
-        assertThat(vendorPurchase.vendor().zoneId()).isEqualTo(29);
-        assertThat(vendorPurchase.vendor().zone()).isEqualTo("Limsa Lominsa Lower Decks");
-        assertThat(vendorPurchase.vendor().x()).isEqualTo(10.0);
-        assertThat(vendorPurchase.vendor().y()).isEqualTo(11.43);
     }
 
     @Test
@@ -284,9 +226,7 @@ class PlanServiceValidationTest {
                                 5371, Instant.parse("2026-11-27T21:00:00.123456Z"), List.of()),
                         5388, new MarketModels.ItemListings(
                                 5388, Instant.parse("2026-11-27T21:30:00.987654Z"), List.of()))));
-        when(planner.solve(any())).thenReturn(List.of(option(0, 100, true)));
-
-        PlanDtos.PlanResponse response = service.plan(request(39, targets(5371), 4));
+        PlanDtos.PlanModelResponse response = service.planModel(request(39, targets(5371), 4));
 
         assertThat(response.pricesAsOf()).isEqualTo(Instant.parse("2026-11-27T21:41:08.973Z"));
         assertThat(response.marketDataAsOf()).isEqualTo(Instant.parse("2026-11-27T21:30:00.987Z"));
@@ -349,13 +289,12 @@ class PlanServiceValidationTest {
     }
 
     @Test
-    void modelPermitIsSeparateFromTheSolverPermit() throws Exception {
+    void modelPermitLimitsConcurrentPreparation() throws Exception {
         givenWorlds();
         ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
         when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
         when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
                 Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
-        when(planner.solve(any())).thenReturn(List.of(option(0, 100, true)));
 
         java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.CountDownLatch firstEntered = new java.util.concurrent.CountDownLatch(1);
@@ -376,9 +315,8 @@ class PlanServiceValidationTest {
                 itemRepository,
                 vendorOffers,
                 vendorNpcs,
-                planner,
                 new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
-                new PlannerProperties(2, 15000, 40, 250, 20, 1, 200),
+                new PlannerProperties(40, 250, 20, 1, 200),
                 new SimpleMeterRegistry());
 
         java.util.concurrent.ExecutorService executor =
@@ -390,10 +328,6 @@ class PlanServiceValidationTest {
 
             assertThatThrownBy(() -> limited.planModel(request(39, targets(5371), 4)))
                     .isInstanceOf(PlanBusyException.class);
-
-            // The model semaphore must not throttle the regular /plans endpoint.
-            PlanDtos.PlanResponse plan = limited.plan(request(39, targets(5371), 4));
-            assertThat(plan.plans()).isNotEmpty();
 
             release.countDown();
             assertThat(first.get(5, java.util.concurrent.TimeUnit.SECONDS).homeWorldId()).isEqualTo(39);
@@ -412,7 +346,7 @@ class PlanServiceValidationTest {
         PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
                 39, targets(5371), 4, true, locks, false, null, null, null);
 
-        assertThatThrownBy(() -> service.plan(request))
+        assertThatThrownBy(() -> service.planModel(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("locks")
                 .hasMessageContaining("250");
@@ -427,14 +361,14 @@ class PlanServiceValidationTest {
         PlanDtos.PlanRequest request = new PlanDtos.PlanRequest(
                 39, targets(5371), 4, true, null, false, null, null, overrides);
 
-        assertThatThrownBy(() -> service.plan(request))
+        assertThatThrownBy(() -> service.planModel(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("qualityOverrides")
                 .hasMessageContaining("250");
     }
 
     @Test
-    void solverPermitIsHeldBeforePreparationStarts() throws Exception {
+    void modelPermitIsHeldBeforePreparationStarts() throws Exception {
         java.util.concurrent.atomic.AtomicInteger findWorldsCalls =
                 new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.CountDownLatch firstEntered =
@@ -455,8 +389,6 @@ class PlanServiceValidationTest {
                 Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
         when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
                 Instant.parse("2026-11-27T21:41:08.973Z"), Map.of()));
-        when(planner.solve(any())).thenReturn(List.of(option(0, 100, true)));
-
         PlanService limited = new PlanService(
                 catalog,
                 graphService,
@@ -464,19 +396,18 @@ class PlanServiceValidationTest {
                 itemRepository,
                 vendorOffers,
                 vendorNpcs,
-                planner,
                 new MarketProperties(300, 50_000_000, 500_000_000, 60, 20, 50_000, 6, 10_000),
-                new PlannerProperties(1, 100, 40, 250, 20, 4, 10000),
+                new PlannerProperties(40, 250, 20, 1, 200),
                 new SimpleMeterRegistry());
 
         var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
-            var first = executor.submit(() -> limited.plan(request(39, targets(5371), 4)));
+            var first = executor.submit(() -> limited.planModel(request(39, targets(5371), 4)));
             assertThat(firstEntered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
-            // Preparation of the second request must not start while the only solver
+            // Preparation of the second request must not start while the only model
             // permit is held by the first one.
-            assertThatThrownBy(() -> limited.plan(request(39, targets(5371), 4)))
+            assertThatThrownBy(() -> limited.planModel(request(39, targets(5371), 4)))
                     .isInstanceOf(PlanBusyException.class);
             assertThat(findWorldsCalls).hasValue(1);
 
@@ -506,11 +437,6 @@ class PlanServiceValidationTest {
         when(npc.getX()).thenReturn(x == null ? null : BigDecimal.valueOf(x));
         when(npc.getY()).thenReturn(y == null ? null : BigDecimal.valueOf(y));
         return npc;
-    }
-
-    private static PlanModels.PlannerOption option(int moves, long cost, boolean provenOptimal) {
-        return new PlanModels.PlannerOption(
-                moves, cost, provenOptimal, List.of(), Map.of(), List.of(), Map.of(), List.of());
     }
 
     private void givenWorlds() {

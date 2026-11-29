@@ -66,8 +66,6 @@ app:
     max-concurrent-fetches: 6
     fetch-queue-timeout-millis: 10000
   planner:
-    max-concurrent-solves: 2
-    queue-timeout-millis: 15000
     max-concurrent-models: 4
     model-queue-timeout-millis: 10000
     max-targets: 40

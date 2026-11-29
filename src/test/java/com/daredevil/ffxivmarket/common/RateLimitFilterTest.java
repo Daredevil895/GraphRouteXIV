@@ -23,13 +23,13 @@ class RateLimitFilterTest {
 
         for (int index = 0; index < 2; index++) {
             MockHttpServletResponse response = new MockHttpServletResponse();
-            filter.doFilter(post("/api/v1/plans", "10.0.0.1"), response,
+            filter.doFilter(post("/api/v1/plans/model", "10.0.0.1"), response,
                     (request, servletResponse) -> passed.incrementAndGet());
             assertThat(response.getStatus()).isEqualTo(200);
         }
 
         MockHttpServletResponse limited = new MockHttpServletResponse();
-        filter.doFilter(post("/api/v1/plans", "10.0.0.1"), limited,
+        filter.doFilter(post("/api/v1/plans/model", "10.0.0.1"), limited,
                 (request, servletResponse) -> passed.incrementAndGet());
 
         assertThat(passed).hasValue(2);
@@ -57,7 +57,7 @@ class RateLimitFilterTest {
         assertThat(prices.getStatus()).isEqualTo(200);
 
         MockHttpServletResponse optIns = new MockHttpServletResponse();
-        filter.doFilter(new MockHttpServletRequest("OPTIONS", "/api/v1/plans"), optIns,
+        filter.doFilter(new MockHttpServletRequest("OPTIONS", "/api/v1/plans/model"), optIns,
                 (request, servletResponse) -> {
                 });
         assertThat(optIns.getStatus()).isEqualTo(200);
@@ -68,14 +68,14 @@ class RateLimitFilterTest {
         RateLimitFilter filter = new RateLimitFilter(properties(false, 1));
 
         MockHttpServletResponse first = new MockHttpServletResponse();
-        MockHttpServletRequest firstRequest = post("/api/v1/plans", "10.0.0.1");
+        MockHttpServletRequest firstRequest = post("/api/v1/plans/model", "10.0.0.1");
         firstRequest.addHeader("X-Forwarded-For", "203.0.113.10");
         filter.doFilter(firstRequest, first, (request, servletResponse) -> {
         });
         assertThat(first.getStatus()).isEqualTo(200);
 
         MockHttpServletResponse second = new MockHttpServletResponse();
-        MockHttpServletRequest secondRequest = post("/api/v1/plans", "10.0.0.1");
+        MockHttpServletRequest secondRequest = post("/api/v1/plans/model", "10.0.0.1");
         secondRequest.addHeader("X-Forwarded-For", "203.0.113.99");
         filter.doFilter(secondRequest, second, (request, servletResponse) -> {
         });
@@ -84,7 +84,7 @@ class RateLimitFilterTest {
 
     @Test
     void trustedProxyUsesFirstValidForwardedAddress() {
-        MockHttpServletRequest request = post("/api/v1/plans", "127.0.0.1");
+        MockHttpServletRequest request = post("/api/v1/plans/model", "127.0.0.1");
         request.addHeader("X-Forwarded-For", "not-an-ip, 198.51.100.7, 10.0.0.5");
 
         assertThat(RateLimitFilter.clientIp(request, true)).isEqualTo("198.51.100.7");
@@ -96,21 +96,21 @@ class RateLimitFilterTest {
         RateLimitFilter filter = new RateLimitFilter(properties(true, 1));
 
         MockHttpServletResponse first = new MockHttpServletResponse();
-        MockHttpServletRequest firstRequest = post("/api/v1/plans", "127.0.0.1");
+        MockHttpServletRequest firstRequest = post("/api/v1/plans/model", "127.0.0.1");
         firstRequest.addHeader("X-Forwarded-For", "198.51.100.7");
         filter.doFilter(firstRequest, first, (request, servletResponse) -> {
         });
         assertThat(first.getStatus()).isEqualTo(200);
 
         MockHttpServletResponse same = new MockHttpServletResponse();
-        MockHttpServletRequest sameRequest = post("/api/v1/plans", "127.0.0.1");
+        MockHttpServletRequest sameRequest = post("/api/v1/plans/model", "127.0.0.1");
         sameRequest.addHeader("X-Forwarded-For", "198.51.100.7");
         filter.doFilter(sameRequest, same, (request, servletResponse) -> {
         });
         assertThat(same.getStatus()).isEqualTo(429);
 
         MockHttpServletResponse other = new MockHttpServletResponse();
-        MockHttpServletRequest otherRequest = post("/api/v1/plans", "127.0.0.1");
+        MockHttpServletRequest otherRequest = post("/api/v1/plans/model", "127.0.0.1");
         otherRequest.addHeader("X-Forwarded-For", "198.51.100.8");
         filter.doFilter(otherRequest, other, (request, servletResponse) -> {
         });

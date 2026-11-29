@@ -44,68 +44,6 @@ public final class PlanDtos {
     ) {
     }
 
-    public record Purchase(
-            int worldId,
-            String world,
-            int itemId,
-            String itemName,
-            int quantity,
-            int unitPrice,
-            long lineTotal,
-            boolean hq,
-            VendorInfo vendor
-    ) {
-    }
-
-    public record CraftIngredient(
-            int itemId,
-            String itemName,
-            int amount
-    ) {
-    }
-
-    public record CraftStep(
-            int itemId,
-            String itemName,
-            int recipeId,
-            boolean hq,
-            int runs,
-            int yield,
-            int produced,
-            List<CraftIngredient> ingredients
-    ) {
-    }
-
-    public record Leftover(
-            int itemId,
-            String itemName,
-            int quantity,
-            boolean hq
-    ) {
-    }
-
-    public record PlanOption(
-            int moves,
-            long totalCost,
-            boolean provenOptimal,
-            List<Purchase> purchases,
-            List<CraftStep> crafts,
-            List<Leftover> leftovers,
-            List<String> worlds
-    ) {
-    }
-
-    public record PlanResponse(
-            Instant pricesAsOf,
-            Instant marketDataAsOf,
-            String craftStrategy,
-            int homeWorldId,
-            int maxMoves,
-            List<PlanOption> plans,
-            List<String> warnings
-    ) {
-    }
-
     public record WorldRef(
             int id,
             String name,

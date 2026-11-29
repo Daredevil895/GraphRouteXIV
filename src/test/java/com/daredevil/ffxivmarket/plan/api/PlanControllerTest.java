@@ -37,50 +37,6 @@ class PlanControllerTest {
     }
 
     @Test
-    void craftsContainRecipeAndIngredients() throws Exception {
-        PlanDtos.PlanOption option = new PlanDtos.PlanOption(
-                2,
-                1434,
-                true,
-                List.of(),
-                List.of(new PlanDtos.CraftStep(
-                        5371,
-                        "Walnut Lumber",
-                        1056,
-                        false,
-                        3,
-                        1,
-                        3,
-                        List.of(new PlanDtos.CraftIngredient(5388, "Walnut Log", 9)))),
-                List.of(),
-                List.of("Omega", "Phoenix"));
-        when(planService.plan(any())).thenReturn(new PlanDtos.PlanResponse(
-                Instant.parse("2026-11-27T00:00:00Z"),
-                Instant.parse("2026-11-26T23:55:00Z"),
-                "AUTO",
-                39,
-                4,
-                List.of(option),
-                List.of()));
-
-        mockMvc.perform(post("/api/v1/plans")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"homeWorldId":39,"targets":[{"itemId":5371,"quantity":3}],"maxMoves":4}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.homeWorldId").value(39))
-                .andExpect(jsonPath("$.maxMoves").value(4))
-                .andExpect(jsonPath("$.marketDataAsOf").value("2026-11-26T23:55:00Z"))
-                .andExpect(jsonPath("$.plans[0].provenOptimal").value(true))
-                .andExpect(jsonPath("$.plans[0].crafts[0].recipeId").value(1056))
-                .andExpect(jsonPath("$.plans[0].crafts[0].hq").value(false))
-                .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemId").value(5388))
-                .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].itemName").value("Walnut Log"))
-                .andExpect(jsonPath("$.plans[0].crafts[0].ingredients[0].amount").value(9));
-    }
-
-    @Test
     void modelExposesCanHqAndEchoedParameters() throws Exception {
         when(planService.planModel(any())).thenReturn(new PlanDtos.PlanModelResponse(
                 Instant.parse("2026-11-27T00:00:00Z"),
@@ -116,11 +72,11 @@ class PlanControllerTest {
 
     @Test
     void unavailableItemsAreStructuredForTheFrontend() throws Exception {
-        when(planService.plan(any())).thenThrow(new ItemsUnavailableException(
+        when(planService.planModel(any())).thenThrow(new ItemsUnavailableException(
                 List.of(new UnavailableItem(200, "Missing Ingredient", "NO_MARKET_OR_VENDOR", false)),
                 true));
 
-        mockMvc.perform(post("/api/v1/plans")
+        mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"homeWorldId":39,"targets":[{"itemId":5371,"quantity":3}],"maxMoves":4}

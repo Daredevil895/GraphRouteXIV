@@ -27,7 +27,6 @@ import jakarta.servlet.http.HttpServletResponse;
 @Order(Ordered.HIGHEST_PRECEDENCE + 5)
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    private static final String PLANS_PATH = "/api/v1/plans";
     private static final String PLANS_MODEL_PATH = "/api/v1/plans/model";
     private static final String PRICES_PATH = "/api/v1/prices";
 
@@ -73,7 +72,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         String method = request.getMethod();
         if ("POST".equals(method)) {
-            return PLANS_PATH.equals(path) || PLANS_MODEL_PATH.equals(path);
+            return PLANS_MODEL_PATH.equals(path);
         }
         return "GET".equals(method) && PRICES_PATH.equals(path);
     }

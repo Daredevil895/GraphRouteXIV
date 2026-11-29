@@ -32,35 +32,4 @@ public final class PlanModels {
             return sku.hq();
         }
     }
-
-    public record RecipeRun(int recipeId, boolean hq, int times) {
-    }
-
-    public record PlannerInput(
-            RecipeGraph graph,
-            List<Lot> lots,
-            Map<Integer, Long> vendorPrices,
-            Set<Integer> craftOnly,
-            Set<Integer> materiaWorldIds,
-            int homeWorldId,
-            int maxMoves,
-            Map<Sku, Integer> demand,
-            Map<Integer, Boolean> ingredientQuality
-    ) {
-    }
-
-    public record SelectedLot(Lot lot, int quantity) {
-    }
-
-    public record PlannerOption(
-            int moves,
-            long totalCost,
-            boolean provenOptimal,
-            List<SelectedLot> lots,
-            Map<Integer, Integer> vendorQuantities,
-            List<RecipeRun> recipeRuns,
-            Map<Sku, Integer> leftovers,
-            List<Integer> worlds
-    ) {
-    }
 }
