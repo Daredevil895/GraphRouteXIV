@@ -749,3 +749,190 @@ describe('planner store explicit recalculation', () => {
     })
   })
 })
+
+describe('planner store MANUAL seeding after calculate', () => {
+  const craftedSubPlan: PlanOption = {
+    ...manualPlan,
+    crafts: [
+      ...manualPlan.crafts,
+      {
+        itemId: 200,
+        itemName: 'Sub',
+        recipeId: 2,
+        hq: false,
+        runs: 1,
+        yield: 1,
+        produced: 1,
+        ingredients: [],
+      },
+      {
+        itemId: 300,
+        itemName: 'Raw',
+        recipeId: 3,
+        hq: false,
+        runs: 1,
+        yield: 1,
+        produced: 1,
+        ingredients: [],
+      },
+    ],
+  }
+
+  const purchasedSubPlan: PlanOption = {
+    ...manualPlan,
+    purchases: [
+      {
+        worldId: 39,
+        world: 'Omega',
+        itemId: 200,
+        itemName: 'Sub',
+        quantity: 1,
+        unitPrice: 5,
+        lineTotal: 5,
+        tax: 0,
+        totalWithTax: 5,
+        hq: false,
+        vendor: null,
+      },
+      {
+        worldId: 39,
+        world: 'Omega',
+        itemId: 300,
+        itemName: 'Raw',
+        quantity: 1,
+        unitPrice: 5,
+        lineTotal: 5,
+        tax: 0,
+        totalWithTax: 5,
+        hq: false,
+        vendor: null,
+      },
+    ],
+  }
+
+  const purchasedTargetPlan: PlanOption = {
+    ...manualPlan,
+    crafts: [],
+    purchases: [
+      {
+        worldId: 39,
+        world: 'Omega',
+        itemId: 100,
+        itemName: 'Target',
+        quantity: 1,
+        unitPrice: 50,
+        lineTotal: 50,
+        tax: 0,
+        totalWithTax: 50,
+        hq: false,
+        vendor: null,
+      },
+    ],
+  }
+
+  function solveResult(plans: PlanOption[]): WorkerSolveResult {
+    return {
+      plans,
+      truncated: false,
+      cancelled: false,
+      elapsedMs: 0,
+      pricesAsOf: manualModel().pricesAsOf,
+      warnings: [],
+    }
+  }
+
+  it('seeds target locks and subcraft choices from the returned plan', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      plans: [],
+      craftStrategy: 'MANUAL',
+      status: 'idle',
+      maxMoves: 5,
+      manualChoices: { 300: 'BUY' },
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    const state = usePlannerStore.getState()
+    expect(state.plans).toEqual([craftedSubPlan])
+    // The AUTO target gets its lock from the plan.
+    expect(state.targets[0].lock).toBe('CRAFT')
+    // 200 is seeded from the plan; the explicit 300 choice is preserved.
+    expect(state.manualChoices).toEqual({ 200: 'CRAFT', 300: 'BUY' })
+    expect(solveInWorker).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the seeded choices when the selected Pareto plan changes', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(
+      solveResult([craftedSubPlan, purchasedSubPlan]),
+    )
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      plans: [],
+      craftStrategy: 'MANUAL',
+      status: 'idle',
+      maxMoves: 6,
+      manualChoices: {},
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    const seededChoices = usePlannerStore.getState().manualChoices
+    const seededLock = usePlannerStore.getState().targets[0].lock
+    expect(seededChoices).toEqual({ 200: 'CRAFT', 300: 'CRAFT' })
+    expect(seededLock).toBe('CRAFT')
+
+    usePlannerStore.getState().selectPlan(1)
+
+    expect(usePlannerStore.getState().selectedPlan).toBe(1)
+    expect(usePlannerStore.getState().manualChoices).toEqual(seededChoices)
+    expect(usePlannerStore.getState().targets[0].lock).toBe(seededLock)
+  })
+
+  it('never overwrites an explicit target lock with the plan seed', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'BUY' }],
+      plans: [],
+      craftStrategy: 'MANUAL',
+      status: 'idle',
+      maxMoves: 7,
+      manualChoices: {},
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    // The plan crafts 100, but the explicit BUY lock must survive.
+    expect(usePlannerStore.getState().targets[0].lock).toBe('BUY')
+  })
+
+  it('keeps an explicit CRAFT lock when the plan buys the target', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solveResult([purchasedTargetPlan]))
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      plans: [],
+      craftStrategy: 'MANUAL',
+      status: 'idle',
+      maxMoves: 9,
+      manualChoices: {},
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    // The plan buys 100, but the explicit CRAFT lock must survive.
+    expect(usePlannerStore.getState().targets[0].lock).toBe('CRAFT')
+  })
+})

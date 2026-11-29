@@ -308,6 +308,29 @@ export function seedManualChoices(
   return { targetLocks, choices }
 }
 
+/**
+ * Merges a plan seed into the current manual state without clobbering explicit
+ * user intent: only targets still on `AUTO` receive the seeded lock, and the
+ * seeded subcraft choices never override an existing manual choice.
+ */
+export function applyManualSeed<T extends ManualTargetInput>(
+  targets: readonly T[],
+  manualChoices: Record<number, ManualMode>,
+  seed: ManualSeed,
+): { targets: T[]; manualChoices: Record<number, ManualMode> } {
+  const seededTargets = targets.map((target): T => {
+    if (target.lock !== 'AUTO') {
+      return target
+    }
+    const lock = seed.targetLocks[target.itemId]
+    return lock ? { ...target, lock } : target
+  })
+  return {
+    targets: seededTargets,
+    manualChoices: { ...seed.choices, ...manualChoices },
+  }
+}
+
 /** A finite price; zero is allowed, negatives and NaN/Infinity are not. */
 function usablePrice(price: number): boolean {
   return Number.isFinite(price) && price >= 0

@@ -6,6 +6,7 @@ import type {
   Quality,
 } from '../api/types'
 import {
+  applyManualSeed,
   buildManualTree,
   collectManualItemIds,
   estimateBuy,
@@ -15,6 +16,7 @@ import {
   storeComparison,
   type ManualBuyContext,
   type ManualComparisonState,
+  type ManualSeed,
   type ManualTargetInput,
 } from '../lib/manual'
 
@@ -321,6 +323,34 @@ describe('manual tree builder', () => {
 
     expect(seed.targetLocks).toEqual({ 100: 'CRAFT' })
     expect(seed.choices).toEqual({ 200: 'CRAFT' })
+  })
+})
+
+describe('applyManualSeed', () => {
+  it('fills only AUTO target locks and keeps explicit choices', () => {
+    const targets: ManualTargetInput[] = [
+      { ...target, lock: 'AUTO' },
+      { itemId: 200, quantity: 1, lock: 'BUY', quality: 'NQ' },
+      { itemId: 300, quantity: 1, lock: 'CRAFT', quality: 'NQ' },
+    ]
+    const seed: ManualSeed = {
+      targetLocks: { 100: 'CRAFT', 200: 'CRAFT', 300: 'BUY' },
+      choices: { 200: 'CRAFT' },
+    }
+
+    const merged = applyManualSeed(targets, { 200: 'BUY' }, seed)
+
+    expect(merged.targets.map((entry) => entry.lock)).toEqual(['CRAFT', 'BUY', 'CRAFT'])
+    expect(merged.manualChoices).toEqual({ 200: 'BUY' })
+  })
+
+  it('adds seeded subcraft choices but never overrides explicit ones', () => {
+    const merged = applyManualSeed([target], { 200: 'BUY' }, {
+      targetLocks: { 100: 'CRAFT' },
+      choices: { 200: 'CRAFT', 300: 'CRAFT' },
+    })
+
+    expect(merged.manualChoices).toEqual({ 200: 'BUY', 300: 'CRAFT' })
   })
 })
 

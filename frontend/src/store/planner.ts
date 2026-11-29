@@ -14,6 +14,7 @@ import type {
   UnavailableItem,
 } from '../api/types'
 import {
+  applyManualSeed,
   canCraft,
   collectManualItemIds,
   seedManualChoices,
@@ -419,6 +420,24 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         pricingInFlight = false
       }
     }
+  }
+
+  /**
+   * Materialises the current plan's modes into the store after a MANUAL solve.
+   * Only AUTO targets receive a lock and existing subcraft choices always win,
+   * so a later Pareto switch does not rewrite the user's/initial choices.
+   */
+  const manualSeedPatch = (
+    model: PlanModelResponse,
+    plans: PlanOption[],
+  ): Partial<Pick<PlannerState, 'targets' | 'manualChoices'>> => {
+    const state = get()
+    const plan = plans[0]
+    if (state.craftStrategy !== 'MANUAL' || !plan) {
+      return {}
+    }
+    const seed = seedManualChoices(model, plan, state.targets, state.qualityOverrides)
+    return applyManualSeed(state.targets, state.manualChoices, seed)
   }
 
   const waitForIdleSolver = async (attempt = 0): Promise<boolean> => {
@@ -932,6 +951,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         cachedResult.plans.length > 0
       ) {
         set({
+          ...manualSeedPatch(model, cachedResult.plans),
           plans: cachedResult.plans,
           pricesAsOf: cachedResult.pricesAsOf,
           marketDataAsOf: cachedResult.marketDataAsOf,
@@ -987,6 +1007,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
       }
 
       set({
+        ...manualSeedPatch(model, outcome.plans),
         plans: outcome.plans,
         pricesAsOf: model.pricesAsOf,
         marketDataAsOf: model.marketDataAsOf ?? null,
