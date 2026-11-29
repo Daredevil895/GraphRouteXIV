@@ -7,3 +7,9 @@ data/icons/
 *.iml
 .vscode/
 .DS_Store
+
+# Internal development notes and developer-only tooling
+docs/
+frontend/README.md
+deploy/README.md
+frontend/dev/

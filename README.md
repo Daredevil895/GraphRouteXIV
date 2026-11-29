@@ -1,124 +1,203 @@
-# ffxiv-market
+# GraphRouteXIV
 
-Backend for a FFXIV crafting shopping planner: it expands a recipe tree, fetches
-live Universalis listings for the EU physical data center and Materia, and picks
-whole market-board lots so that total gil and travel hops are balanced.
+**GraphRouteXIV** is a self-hosted shopping and crafting planner for
+**FINAL FANTASY XIV**. Add the items you need, choose your home world, and the
+planner builds a shopping route that balances **gil spent** against **travel
+between worlds**.
 
-## Stack
+The planner runs entirely on your own machine. Market prices come from
+[Universalis](https://universalis.app/), and the optimisation itself runs in
+your browser.
 
-- Java 21, Spring Boot 4.2, Maven
-- PostgreSQL (Flyway migrations; Spring Data JPA for the catalog, JDBC batch for the bulk import)
-- Caffeine (market price cache)
-- springdoc OpenAPI
+## Features
 
-No server-side solver: the API only validates the request and prepares the
-recipe/pricing model (`POST /api/v1/plans/model`). The plan itself is solved
-in the browser with HiGHS WASM (see `frontend/`). The UI also has a
-browser-only `MANUAL` strategy (craft/buy per node via `locks`, sent to the
-server as `AUTO` + locks).
+- **Pareto plans** — several good options instead of one: cheaper but more
+  travel, or faster but more expensive.
+- **Whole market-board lots** — the planner respects stack sizes, so it may
+  deliberately overbuy a cheap stack.
+- **Craft or buy** — four strategies:
+  - **Auto** — the planner decides what to craft.
+  - **Target only** — buy intermediate items, craft only the final target.
+  - **Full tree** — craft everything and buy only raw materials.
+  - **Manual** — choose craft or buy for the target and its direct
+    sub-crafts; deeper levels are decided automatically.
+- **HQ / NQ support** — pick quality per target and per material.
+- **Craft tree** — see every recipe, its ingredients and the required runs.
+- **Shopping checklist** — tick purchases off while you shop; the remaining
+  amount updates as you go.
+- **5% market tax** — included in plan totals for market purchases (NPC
+  vendors are tax-free).
+- **Item icons** — served locally by the backend; no third-party requests from
+  your browser.
+- **No account, no telemetry** — the app is a local web UI plus a local API.
 
-## Local run
+## How it works
 
-Secrets live in `.env` (gitignored):
+The backend is a small Spring Boot service. It reads the game catalogue from
+PostgreSQL, fetches current market listings from Universalis, and returns a
+prepared pricing/recipe model. The **plan itself is solved in the browser**
+with HiGHS compiled to WebAssembly. There is no server-side solver and no
+external account.
 
+## Requirements
+
+- **Java 21** and **Maven 3.9+**
+- **PostgreSQL 14+**
+- **Node.js 20.19+** (or 22.12+) and npm
+- Internet access for the initial game-data import and for live prices
+- About 1 GB of free disk space (database, raw game data and icons)
+
+## Quick start
+
+### 1. Create the database
+
+```bash
+sudo -u postgres createuser ffxiv_app --pwprompt
+sudo -u postgres createdb ffxiv_market -O ffxiv_app
 ```
-DB_URL=jdbc:postgresql://db.example.internal:5432/ffxiv_market
-DB_USER=***
-DB_PASSWORD=...
+
+Use any password you like; you will put it in `.env` below.
+
+### 2. Configure the app
+
+Create `.env` in the repository root:
+
+```dotenv
+DB_URL=jdbc:postgresql://localhost:5432/ffxiv_market
+DB_USER=ffxiv_app
+DB_PASSWORD=change-me
 ```
 
-Import reference data (items, recipes, books, vendor prices, marketable list):
+`.env` is ignored by git. The database schema is created automatically by
+Flyway on first start.
 
-```
+### 3. Import the game catalogue
+
+This downloads item, recipe, vendor and marketable-item data. It needs
+internet access and may take a few minutes:
+
+```bash
 mvn spring-boot:run -Dspring-boot.run.profiles=import
 ```
 
-Run the API:
+The import runs without starting the web server and exits when finished.
+Re-running it updates the catalogue.
 
-```
-mvn spring-boot:run
-```
+### 4. Download item icons (recommended)
 
-### Item icons
+Icons are served from `data/icons` and are not stored in git. A full download
+is about **104 MB**:
 
-The API returns `iconUrl` as a relative path (`/api/v1/icons/{iconId}.png`) and serves
-the PNG itself from `data/icons/`. Download the icons ahead of time (the profile runs
-without a web server, so it does not occupy port 8080):
-
-```
+```bash
 mvn spring-boot:run -Dspring-boot.run.profiles=icons
 ```
 
-- Files go to `data/icons/{iconId}.png` (gitignored).
-- The current catalog has 26,258 distinct icon ids; a full download is about **104 MB**.
-  Older icons come from XIVAPI v1; ids that v1 does not host (newer content) are fetched
-  from the XIVAPI v2 asset API automatically.
-- Re-running the profile downloads only missing/empty files. A 404 means the icon does
-  not exist upstream and is reported as `missing`, not as a failure; only real transport
-  or server errors make the process exit with code 1.
-- Settings: `app.data.icon-base-url` (default `https://xivapi.com`),
-  `app.data.icon-fallback-base-url` (default `https://v2.xivapi.com/api/asset`),
-  `app.data.icon-concurrency` (8), `app.data.icon-limit` (0 = all). Env overrides:
-  `APP_DATA_ICON_BASE_URL`, `APP_DATA_ICON_FALLBACK_BASE_URL`,
-  `APP_DATA_ICON_CONCURRENCY`, `APP_DATA_ICON_LIMIT`.
-  Smoke test: `APP_DATA_ICON_LIMIT=20 mvn spring-boot:run -Dspring-boot.run.profiles=icons`.
-- Icons are cached as immutable for a year and support `ETag`/`If-None-Match`.
+If you skip this step the UI still works and shows neutral placeholders
+instead of item icons. To try a small batch first:
 
-Icon images are provided by [XIVAPI](https://xivapi.com/) (v1 and v2 assets); item data
-comes from ffxiv-datamining and Universalis. Please keep usage reasonable.
-
-- `GET /api/v1/items?q=walnut`
-- `GET /api/v1/items/5371`
-- `GET /api/v1/prices?items=5371,5388&hq=false`
-- `POST /api/v1/plans/model` — validates the request and returns the
-  recipe/pricing model (the browser solves it)
-- `GET /api/v1/meta`
-- `GET /swagger-ui.html`
-
-Example model request:
-
-```json
-{
-  "homeWorldId": 39,
-  "targets": [{ "itemId": 5371, "quantity": 3 }],
-  "maxMoves": 4,
-  "includeVendors": true,
-  "locks": { "42870": "BUY" }
-}
+```bash
+APP_DATA_ICON_LIMIT=20 mvn spring-boot:run -Dspring-boot.run.profiles=icons
 ```
 
-The response is the prepared model (worlds, items, demands, recipes, lots,
-vendors). The browser solves it and produces the Pareto list itself: each
-entry trades gil against travel moves. Lots are indivisible, so the planner
-may deliberately overbuy a cheap stack. Plan totals include a 5% market tax
-on lots (NPC vendors are untaxed); the rate is `marketTaxPercent` in
-`/api/v1/meta` and `/api/v1/plans/model`.
+Re-running the profile downloads only missing icons.
+
+### 5. Start the API
+
+```bash
+mvn spring-boot:run
+```
+
+The API listens on `http://127.0.0.1:8080` by default. Check it with:
+
+```bash
+curl http://127.0.0.1:8080/api/v1/meta
+```
+
+### 6. Start the web UI
+
+In a second terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open **http://127.0.0.1:5173**. The development server proxies `/api` to the
+backend on port 8080.
+
+## Using the planner
+
+1. **Add targets** — search by English item name and click `+`.
+2. **Set quantity and quality** — NQ or HQ, where HQ is available.
+3. **Choose your home world** — travel costs are calculated from there.
+4. **Set the maximum number of moves** — how far you are willing to travel.
+5. **Pick a strategy** — Auto is a good default; Manual lets you choose
+   craft or buy for the target and its direct sub-crafts.
+6. **Press “Calculate plan”**.
+7. Compare the **Pareto plans**, open the **craft tree**, and use the
+   **shopping checklist** while buying.
+
+Prices are cached for five minutes. Use **“Refresh prices”** to fetch fresh
+market data; there is no automatic background refresh.
+
+### Manual mode
+
+Manual mode shows only the target and its direct sub-crafts (levels 1–2).
+For each node you can choose **Craft** or **Buy**; deeper ingredients are
+decided by the solver. When you change a choice, the plan recalculates after
+a short pause. A quick estimate is shown immediately; **“What if”** runs an
+exact comparison between crafting and buying that node.
+
+## Configuration
+
+All settings can be provided as environment variables or in `.env`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DB_URL` | `jdbc:postgresql://localhost:5432/ffxiv_market` | PostgreSQL JDBC URL |
+| `DB_USER` | `ffxiv_app` | Database user |
+| `DB_PASSWORD` | empty | Database password |
+| `SERVER_ADDRESS` | `127.0.0.1` | API bind address |
+| `APP_DATA_ICON_LIMIT` | `0` (all) | Limit icon downloads |
+| `APP_DATA_ICON_CONCURRENCY` | `8` | Parallel icon downloads |
+| `VITE_API_BASE_URL` | same origin | Frontend API base URL |
+
+The backend binds to loopback by default. If you expose it, put it behind a
+reverse proxy and keep the browser and API on the same origin.
+
+## Production build
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
+
+Serve `frontend/dist` with your web server and proxy `/api` to the backend.
+Keep the API on loopback and terminate TLS at the proxy.
+
+## Data and credits
+
+- Market data: [Universalis](https://universalis.app/)
+- Item icons and game data: [XIVAPI](https://xivapi.com/) and
+  [ffxiv-datamining](https://github.com/xivapi/ffxiv-datamining)
+- FINAL FANTASY XIV © Square Enix. This project is not affiliated with or
+  endorsed by Square Enix.
+
+## Privacy
+
+GraphRouteXIV has no accounts and no analytics. Your browser talks only to
+your own backend. The backend forwards public market-data requests to
+Universalis. If you host the app for other people, your server will see their
+IP address in normal web-server logs.
 
 ## Status
 
-M5.4 + интеграция с фронтендом (2026-11-28). Контракт — `docs/frontend-spec.md`
-v0.2, журнал и отчёты — `docs/integration/`. 2026-11-29: серверный солвер
-удалён полностью (нет `POST /api/v1/plans`, CP-SAT/OR-Tools) — расчёт целиком
-в браузере через `/plans/model`; волны 1–2 (включая `MANUAL`) и налог 5%
-реализованы 2026-11-29. Бэкенд: 139 тестов зелёные; фронтенд: 85 тестов,
-e2e 4/4 (`npm run compare` удалён). Известные ограничения (time-limit
-солвера в браузере, деплой одним origin) — `docs/integration/CONTRACT.md`, раздел P3.
+The project is usable but still **pre-release**: interfaces, data formats and
+UI may change. There is no warranty; always double-check prices in game before
+spending gil.
 
-## Tuning for a 2-vCPU VPS
+## License
 
-- `app.planner.max-concurrent-models: 4` — model-preparation semaphore; once
-  `model-queue-timeout-millis: 10000` expires the API returns 503 `planner_busy`.
-- Lots capped at 60 per item (`app.market.max-lots-per-item`).
-- Universalis requests are chunked by 90 item IDs.
-
-Historical load test on 2 pinned vCPUs (`taskset -c 2,3`, `-XX:ActiveProcessorCount=2`,
-`-Xmx1g`, remote Postgres, warm price cache), measured while the server-side
-solver still existed — only the `/plans/model` row applies now:
-
-| Scenario | c=1 | c=8 |
-|---|---|---|
-| Vendor plan (5371×3) *(removed endpoint)* | 26 rps, p50 36 ms | 53 rps, p50 126 ms |
-| Craft plan (42870, maxMoves 8) *(removed endpoint)* | 3.6 rps, p50 274 ms | 5.1 rps, p50 1238 ms, p99 2235 ms |
-| `POST /plans/model` (no solve) | — | 270 rps, p50 27 ms |
-
-No errors. RSS 625 MB, heap 192 MB.
+Apache License 2.0 — see [LICENSE](LICENSE).
