@@ -95,6 +95,7 @@ export default {
     planLabel: 'План {{index}}',
     selectPlan: 'Выбрать план {{index}}',
     summaryTotal: 'Итого',
+    tax: 'Налог',
     summaryMoves: 'Переходы',
     summaryWorlds: 'Миры',
     copy: 'Скопировать список',

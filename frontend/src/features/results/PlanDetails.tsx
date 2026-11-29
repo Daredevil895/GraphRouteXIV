@@ -75,7 +75,7 @@ function PurchaseGroup({
   onToggle,
 }: PurchaseGroupProps) {
   const { t, i18n } = useTranslation()
-  const total = entries.reduce((sum, entry) => sum + entry.purchase.lineTotal, 0)
+  const total = entries.reduce((sum, entry) => sum + entry.purchase.totalWithTax, 0)
 
   return (
     <div className={styles.group}>
@@ -134,8 +134,19 @@ function PurchaseGroup({
                 <td className="num">
                   {formatGil(purchase.unitPrice, i18n.language, t('common.gil'))}
                 </td>
-                <td className="num">
-                  {formatGil(purchase.lineTotal, i18n.language, t('common.gil'))}
+                <td
+                  className="num"
+                  title={
+                    purchase.tax > 0
+                      ? `${t('results.tax')}: ${formatGil(
+                          purchase.tax,
+                          i18n.language,
+                          t('common.gil'),
+                        )}`
+                      : undefined
+                  }
+                >
+                  {formatGil(purchase.totalWithTax, i18n.language, t('common.gil'))}
                 </td>
               </tr>
             )
@@ -178,11 +189,13 @@ export function PlanDetails({
 
   let remainingTotal = 0
   let boughtCount = 0
+  let totalTax = 0
   plan.purchases.forEach((purchase, purchaseIndex) => {
+    totalTax += purchase.tax
     if (bought.has(String(purchaseIndex))) {
       boughtCount += 1
     } else {
-      remainingTotal += purchase.lineTotal
+      remainingTotal += purchase.totalWithTax
     }
   })
   // Visible as soon as anything is checked, including the all-bought state (0 left).
@@ -243,13 +256,23 @@ export function PlanDetails({
       </div>
 
       <div className="cardBody">
-        <div className={styles.summary}>
+        <div
+          className={`${styles.summary}${totalTax > 0 ? '' : ` ${styles.summaryNoTax}`}`}
+        >
           <div className={styles.summaryItem}>
             <span className={styles.summaryLabel}>{t('results.summaryTotal')}</span>
             <span className={`${styles.summaryValue} ${styles.summaryAccent}`}>
               {formatGil(plan.totalCost, i18n.language, t('common.gil'))}
             </span>
           </div>
+          {totalTax > 0 ? (
+            <div className={styles.summaryItem}>
+              <span className={styles.summaryLabel}>{t('results.tax')}</span>
+              <span className={`${styles.summaryValue} num`}>
+                {formatGil(totalTax, i18n.language, t('common.gil'))}
+              </span>
+            </div>
+          ) : null}
           <div className={styles.summaryItem}>
             <span className={styles.summaryLabel}>{t('results.summaryMoves')}</span>
             <span className={`${styles.summaryValue} num`}>{formatNumber(plan.moves, i18n.language)}</span>

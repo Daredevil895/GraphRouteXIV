@@ -89,6 +89,7 @@ export default {
     planLabel: 'Plan {{index}}',
     selectPlan: 'Plan {{index}} auswählen',
     summaryTotal: 'Gesamt',
+    tax: 'Steuer',
     summaryMoves: 'Reisen',
     summaryWorlds: 'Welten',
     copy: 'Liste kopieren',

@@ -205,11 +205,24 @@ describe('manual price estimates', () => {
     const model = baseModel()
 
     expect(estimateBuy(model, 200, false)).toBe(10)
-    expect(estimateBuy(model, 200, true)).toBe(20)
-    // Raw B has a 4 gil lot but a 1 gil vendor price.
+    // HQ lot is 20 gil plus 5% tax (floor(20 * 5 / 100) = 1).
+    expect(estimateBuy(model, 200, true)).toBe(21)
+    // Raw B has a 4 gil lot but a 1 gil untaxed vendor price.
     expect(estimateBuy(model, 400, false)).toBe(1)
     expect(estimateBuy(model, 300, false)).toBe(2)
     expect(estimateBuy(model, 9999, false)).toBeNull()
+  })
+
+  it('adds the market tax to lot buys but not to NPC vendor buys', () => {
+    const model = baseModel()
+
+    // 100 gil lot + 5% tax.
+    expect(estimateBuy(model, 100, true)).toBe(105)
+    // 300 comes only from an NPC vendor price map and stays untaxed.
+    expect(estimateBuy(model, 300, false)).toBe(2)
+
+    const lowerTax = { ...baseModel(), marketTaxPercent: 3 }
+    expect(estimateBuy(lowerTax, 100, true)).toBe(103)
   })
 
   it('recurses through recipes and picks the cheaper ingredient source', () => {

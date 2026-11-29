@@ -4,6 +4,7 @@ import type {
   PlanModelResponse,
   VendorInfo,
 } from '../api/types'
+import { marketTaxFor, resolveMarketTaxPercent } from '../lib/tax'
 import { DEFAULT_LIMITS, type SolverLimits } from './limits'
 
 /**
@@ -63,6 +64,8 @@ export interface BuiltMip {
   raw: RawModelLike
   routeRow: number
   routeCost: SolverLimits['routeCost']
+  /** Market-lot tax percentage used for the lot column costs (0..5). */
+  marketTaxPercent: number
   lots: MipLotRef[]
   vendors: MipVendorRef[]
   recipes: MipRecipeRef[]
@@ -235,6 +238,7 @@ export function buildMip(
   limits: SolverLimits = DEFAULT_LIMITS,
 ): BuiltMip {
   const homeWorldId = model.homeWorldId
+  const marketTaxPercent = resolveMarketTaxPercent(model.marketTaxPercent)
   const itemNames = new Map(model.items.map((item) => [item.itemId, item.name]))
   const worldNames = new Map(model.worlds.map((world) => [world.id, world.name]))
   const worldDataCenters = new Map(model.worlds.map((world) => [world.id, world.dataCenterId]))
@@ -351,7 +355,9 @@ export function buildMip(
   const integrality = new Int32Array(numCol)
 
   for (const ref of lotRefs) {
-    colCost[ref.column] = ref.lot.pricePerUnit * ref.lot.quantity
+    // The optimizer must choose lots with the market tax already included.
+    const lineTotal = ref.lot.pricePerUnit * ref.lot.quantity
+    colCost[ref.column] = lineTotal + marketTaxFor(lineTotal, marketTaxPercent)
     colLower[ref.column] = 0
     colUpper[ref.column] = 1
     integrality[ref.column] = 1
@@ -554,6 +560,7 @@ export function buildMip(
     },
     routeRow,
     routeCost: limits.routeCost,
+    marketTaxPercent,
     lots: lotRefs,
     vendors: vendorRefs,
     recipes: recipeRefs,

@@ -89,6 +89,7 @@ export default {
     planLabel: 'Plan {{index}}',
     selectPlan: 'Select plan {{index}}',
     summaryTotal: 'Total',
+    tax: 'Tax',
     summaryMoves: 'Moves',
     summaryWorlds: 'Worlds',
     copy: 'Copy list',

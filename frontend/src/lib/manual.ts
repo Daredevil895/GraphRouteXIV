@@ -4,6 +4,7 @@ import type {
   PlanOption,
   Quality,
 } from '../api/types'
+import { marketTaxFor, resolveMarketTaxPercent } from './tax'
 
 /** Manual choice for a single displayed node (target or direct subcraft). */
 export type ManualMode = 'BUY' | 'CRAFT'
@@ -265,34 +266,41 @@ export function seedManualChoices(
   return { targetLocks, choices }
 }
 
-/** Cheapest unit price for a SKU; `null` when neither lots nor vendors supply it. */
+/**
+ * Cheapest effective unit price for a SKU; `null` when neither lots nor
+ * vendors supply it. Market lots include the configured tax; the tax is
+ * approximated per unit (`floor(unitPrice * percent / 100)`), whereas the real
+ * solver rounds the tax on the whole purchase line. NPC vendors stay untaxed.
+ */
 export function estimateBuy(
   model: PlanModelResponse,
   itemId: number,
   hq: boolean,
 ): number | null {
   let cheapest: number | null = null
-  const consider = (price: number) => {
+  const marketTaxPercent = resolveMarketTaxPercent(model.marketTaxPercent)
+  const consider = (price: number, taxed: boolean) => {
     if (!Number.isFinite(price) || price < 0) {
       return
     }
-    cheapest = cheapest === null ? price : Math.min(cheapest, price)
+    const effective = taxed ? price + marketTaxFor(price, marketTaxPercent) : price
+    cheapest = cheapest === null ? effective : Math.min(cheapest, effective)
   }
 
   for (const lot of model.lots) {
     if (lot.itemId === itemId && lot.hq === hq) {
-      consider(lot.pricePerUnit)
+      consider(lot.pricePerUnit, true)
     }
   }
 
   if (!hq) {
     const fromMap = model.vendorPrices?.[String(itemId)]
     if (typeof fromMap === 'number') {
-      consider(fromMap)
+      consider(fromMap, false)
     }
     for (const vendor of model.vendors) {
       if (vendor.itemId === itemId) {
-        consider(vendor.price)
+        consider(vendor.price, false)
       }
     }
   }
@@ -373,8 +381,9 @@ function craftCost(
 }
 
 /**
- * Quick recursive estimate of crafting the requested quantity. No 5% tax is
- * applied here; tax is a separate concern. Results are memoised per call so
+ * Quick recursive estimate of crafting the requested quantity. Market buys are
+ * priced through {@link estimateBuy}, so they include the same approximate
+ * per-unit market tax; NPC vendor buys do not. Results are memoised per call so
  * diamond-shaped recipes do not explode exponentially.
  */
 export function estimateCraftCost(

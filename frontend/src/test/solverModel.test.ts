@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { PlanModelResponse } from '../api/types'
 import { buildMip, skuKey } from '../solver/model'
+import { buildPlan } from '../solver/solve'
 
 function model(overrides: Partial<PlanModelResponse> = {}): PlanModelResponse {
   return {
@@ -198,5 +199,146 @@ describe('buildMip SKU model', () => {
 
     expect(mip.recipes).toHaveLength(2)
     expect(mip.recipes.filter((ref) => ref.hq)).toHaveLength(1)
+  })
+})
+
+describe('market tax', () => {
+  function singleLotModel(overrides: Partial<PlanModelResponse> = {}): PlanModelResponse {
+    return model({
+      demands: [{ itemId: 5371, name: 'Walnut Lumber', hq: false, quantity: 1 }],
+      lots: [
+        { itemId: 5371, worldId: 66, hq: false, pricePerUnit: 100, quantity: 1, total: 100 },
+      ],
+      ...overrides,
+    })
+  }
+
+  it('adds the default 5% tax to a market lot column and purchase', () => {
+    const mip = buildMip(singleLotModel(), 4)
+    const lot = mip.lots[0]
+
+    expect(mip.marketTaxPercent).toBe(5)
+    expect(mip.raw.colCost[lot.column]).toBe(105)
+
+    const values = new Float64Array(mip.raw.numCol)
+    values[lot.column] = 1
+    const plan = buildPlan(mip, values, mip.raw.colCost[lot.column], true)
+
+    expect(plan.purchases).toHaveLength(1)
+    expect(plan.purchases[0]).toMatchObject({
+      lineTotal: 100,
+      tax: 5,
+      totalWithTax: 105,
+      vendor: null,
+    })
+    expect(plan.totalCost).toBe(105)
+    expect(plan.purchases.reduce((sum, purchase) => sum + purchase.totalWithTax, 0)).toBe(
+      plan.totalCost,
+    )
+  })
+
+  it('uses the model percent for market lots and never taxes NPC vendors', () => {
+    const taxed = buildMip(singleLotModel({ marketTaxPercent: 3 }), 4)
+    expect(taxed.marketTaxPercent).toBe(3)
+    expect(taxed.raw.colCost[taxed.lots[0].column]).toBe(103)
+
+    const vendorMip = buildMip(
+      model({
+        demands: [{ itemId: 4, name: 'Wind Shard', hq: false, quantity: 2 }],
+        lots: [],
+        vendors: [{ itemId: 4, price: 10, vendor: null }],
+        marketTaxPercent: 5,
+      }),
+      4,
+    )
+    const vendor = vendorMip.vendors[0]
+    const values = new Float64Array(vendorMip.raw.numCol)
+    values[vendor.column] = 2
+    const plan = buildPlan(vendorMip, values, vendorMip.raw.colCost[vendor.column] * 2, true)
+
+    expect(plan.purchases).toHaveLength(1)
+    expect(plan.purchases[0]).toMatchObject({
+      lineTotal: 20,
+      tax: 0,
+      totalWithTax: 20,
+      vendor: null,
+    })
+    expect(plan.totalCost).toBe(20)
+  })
+
+  it('keeps a mixed market + vendor plan exactly consistent', () => {
+    const mip = buildMip(
+      model({
+        worlds: [
+          {
+            id: 39,
+            name: 'Omega',
+            dataCenterId: 'chaos',
+            physicalDc: 'europe',
+            region: 'Europe',
+          },
+          {
+            id: 66,
+            name: 'Raiden',
+            dataCenterId: 'light',
+            physicalDc: 'europe',
+            region: 'Europe',
+          },
+          {
+            id: 67,
+            name: 'Twintania',
+            dataCenterId: 'light',
+            physicalDc: 'europe',
+            region: 'Europe',
+          },
+        ],
+        demands: [{ itemId: 5371, name: 'Walnut Lumber', hq: false, quantity: 2 }],
+        lots: [
+          { itemId: 5371, worldId: 66, hq: false, pricePerUnit: 100, quantity: 1, total: 100 },
+          { itemId: 5371, worldId: 67, hq: false, pricePerUnit: 200, quantity: 1, total: 200 },
+        ],
+        vendors: [{ itemId: 4, price: 10, vendor: null }],
+      }),
+      4,
+    )
+
+    const lot66 = mip.lots.find((ref) => ref.lot.worldId === 66)
+    const lot67 = mip.lots.find((ref) => ref.lot.worldId === 67)
+    const vendor = mip.vendors.find((ref) => ref.itemId === 4)
+    if (!lot66 || !lot67 || !vendor) {
+      throw new Error('expected two market lots and one vendor column')
+    }
+
+    const values = new Float64Array(mip.raw.numCol)
+    values[lot66.column] = 1
+    values[lot67.column] = 1
+    values[vendor.column] = 3
+
+    let objective = 0
+    for (let column = 0; column < mip.raw.numCol; column += 1) {
+      objective += mip.raw.colCost[column] * values[column]
+    }
+    const plan = buildPlan(mip, values, Math.round(objective), true)
+
+    const marketPurchases = plan.purchases.filter((purchase) => purchase.worldId !== 0)
+    expect(marketPurchases).toHaveLength(2)
+    expect(new Set(marketPurchases.map((purchase) => purchase.worldId)).size).toBe(2)
+    for (const purchase of marketPurchases) {
+      expect(purchase.totalWithTax).toBe(
+        purchase.lineTotal + Math.floor((purchase.lineTotal * 5) / 100),
+      )
+    }
+
+    const vendorPurchase = plan.purchases.find((purchase) => purchase.worldId === 0)
+    expect(vendorPurchase).toBeDefined()
+    expect(vendorPurchase?.tax).toBe(0)
+    expect(vendorPurchase?.totalWithTax).toBe(vendorPurchase?.lineTotal)
+
+    const sumWithTax = plan.purchases.reduce(
+      (sum, purchase) => sum + purchase.totalWithTax,
+      0,
+    )
+    expect(sumWithTax).toBe(105 + 210 + 30)
+    expect(plan.totalCost).toBe(sumWithTax)
   })
 })

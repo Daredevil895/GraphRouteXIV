@@ -7,6 +7,7 @@ import { buildPlanText } from '../lib/copyPlan'
 const translations: Record<string, string> = {
   'app.name': 'FFXIV Market Planner',
   'results.copySummary': 'Moves: {{moves}} · Total: {{total}}',
+  'results.tax': 'Tax',
   'results.copyVendors': 'NPC vendors',
   'results.copyCrafts': 'Crafts',
   'results.copyLeftovers': 'Leftovers',
@@ -26,7 +27,8 @@ const t = fakeT as unknown as TFunction
 
 const plan: PlanOption = {
   moves: 2,
-  totalCost: 1131,
+  // 657 vendor + 474 market + 23 tax.
+  totalCost: 1154,
   purchases: [
     {
       worldId: 0,
@@ -36,6 +38,8 @@ const plan: PlanOption = {
       quantity: 3,
       unitPrice: 219,
       lineTotal: 657,
+      tax: 0,
+      totalWithTax: 657,
       hq: false,
       vendor: null,
     },
@@ -47,6 +51,8 @@ const plan: PlanOption = {
       quantity: 1,
       unitPrice: 474,
       lineTotal: 474,
+      tax: 23,
+      totalWithTax: 497,
       hq: false,
       vendor: null,
     },
@@ -83,9 +89,11 @@ describe('buildPlanText', () => {
     expect(phoenixIndex).toBeGreaterThan(vendorIndex)
     expect(craftsIndex).toBeGreaterThan(phoenixIndex)
 
-    expect(text).toContain('Moves: 2 · Total: 1,131 gil')
+    expect(text).toContain('Moves: 2 · Total: 1,154 gil')
+    expect(text).toContain('Tax: 23 gil')
     expect(text).toContain('  3x Walnut Lumber — 657 gil')
-    expect(text).toContain('  1x Walnut Lumber — 474 gil')
+    // Market lines show the tax-inclusive total (474 + 23).
+    expect(text).toContain('  1x Walnut Lumber — 497 gil')
     expect(text).toContain('  Walnut Lumber ×3 (3 pcs)')
     expect(text).toContain('  Wind Shard ×2')
   })
@@ -112,6 +120,8 @@ describe('buildPlanText', () => {
           quantity: 5,
           unitPrice: 36,
           lineTotal: 180,
+          tax: 0,
+          totalWithTax: 180,
           hq: true,
           vendor: {
             npcId: 1001276,

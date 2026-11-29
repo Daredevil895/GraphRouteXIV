@@ -6,6 +6,7 @@ import type {
   Purchase,
 } from '../api/types'
 import { filterDominated } from '../lib/pareto'
+import { marketTaxFor } from '../lib/tax'
 import { DEFAULT_TIME_LIMIT_SEC, defaultBudgetMs } from './budget'
 import { DEFAULT_LIMITS, type SolverLimits } from './limits'
 import { buildMip, skuKey, type BuiltMip } from './model'
@@ -85,7 +86,11 @@ function computeRoute(mip: BuiltMip, visitedWorldIds: Set<number>): number {
   )
 }
 
-function buildPlan(
+/**
+ * Exported for tests: rebuilds the user-facing plan from solver values. The
+ * `totalCost` argument is the MILP objective, which already includes market tax.
+ */
+export function buildPlan(
   mip: BuiltMip,
   values: Float64Array,
   totalCost: number,
@@ -100,6 +105,8 @@ function buildPlan(
       continue
     }
     const { lot } = ref
+    const lineTotal = lot.pricePerUnit * lot.quantity
+    const tax = marketTaxFor(lineTotal, mip.marketTaxPercent)
     purchases.push({
       worldId: lot.worldId,
       world: worldNameOf(mip, lot.worldId),
@@ -107,7 +114,9 @@ function buildPlan(
       itemName: nameOf(mip, lot.itemId),
       quantity: lot.quantity,
       unitPrice: lot.pricePerUnit,
-      lineTotal: lot.pricePerUnit * lot.quantity,
+      lineTotal,
+      tax,
+      totalWithTax: lineTotal + tax,
       hq: lot.hq,
       vendor: null,
     })
@@ -121,6 +130,7 @@ function buildPlan(
     if (quantity === 0) {
       continue
     }
+    const lineTotal = ref.price * quantity
     purchases.push({
       worldId: 0,
       world: 'NPC vendor',
@@ -128,7 +138,10 @@ function buildPlan(
       itemName: nameOf(mip, ref.itemId),
       quantity,
       unitPrice: ref.price,
-      lineTotal: ref.price * quantity,
+      lineTotal,
+      // NPC vendors do not charge market tax.
+      tax: 0,
+      totalWithTax: lineTotal,
       hq: false,
       vendor: ref.vendor,
     })

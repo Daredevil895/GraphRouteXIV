@@ -41,6 +41,8 @@ export interface MetaResponse {
   limits?: MetaLimits
   /** Added in round 3; older servers omit it. */
   routeCost?: RouteCost
+  /** Market-lot tax percentage (5 on current servers); older servers omit it. */
+  marketTaxPercent?: number
   dataCenters: DataCenter[]
 }
 
@@ -146,7 +148,12 @@ export interface Purchase {
   itemName: string
   quantity: number
   unitPrice: number
+  /** `unitPrice * quantity`, before market tax. */
   lineTotal: number
+  /** Market tax for this line; always 0 for NPC vendor purchases. */
+  tax: number
+  /** `lineTotal + tax`; the amount actually paid. */
+  totalWithTax: number
   hq: boolean
   vendor: VendorInfo | null
 }
@@ -249,6 +256,8 @@ export interface PlanModelResponse {
   /** Newest `lastUploadTime` among the requested items (round 3, nullable). */
   marketDataAsOf?: string | null
   craftStrategy?: CraftStrategy
+  /** Market-lot tax percentage (5 on current servers); older servers omit it. */
+  marketTaxPercent?: number
   homeWorldId: number
   maxMoves: number
   worlds: PlanModelWorld[]

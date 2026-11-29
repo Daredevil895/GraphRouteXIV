@@ -14,7 +14,7 @@ function purchaseLine(purchase: Purchase, context: CopyContext): string {
   const hq = purchase.hq ? ` [${context.t('common.hq')}]` : ''
   const location = purchase.vendor ? ` @ ${purchaseLocation(purchase)}` : ''
   return `  ${purchase.quantity}x ${purchase.itemName}${hq} — ${formatGil(
-    purchase.lineTotal,
+    purchase.totalWithTax,
     context.locale,
     context.gilLabel,
   )}${location}`
@@ -35,6 +35,8 @@ export function buildPlanText(
       total: formatGil(plan.totalCost, locale, gilLabel),
     }),
   )
+  const totalTax = plan.purchases.reduce((sum, purchase) => sum + purchase.tax, 0)
+  lines.push(`${t('results.tax')}: ${formatGil(totalTax, locale, gilLabel)}`)
 
   const vendors = plan.purchases.filter((purchase) => purchase.worldId === 0)
   const byWorld = new Map<string, Purchase[]>()

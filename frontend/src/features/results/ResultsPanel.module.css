@@ -166,13 +166,18 @@
 
 .summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-raised);
+}
+
+/* No market tax: Total, Moves and Worlds only. */
+.summaryNoTax {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .summaryItem {

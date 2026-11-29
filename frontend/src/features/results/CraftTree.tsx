@@ -148,7 +148,7 @@ function NodeView({ node, icons, depth }: NodeRowProps) {
     )
   }
   if (node.purchases.length > 0) {
-    const total = node.purchases.reduce((sum, purchase) => sum + purchase.lineTotal, 0)
+    const total = node.purchases.reduce((sum, purchase) => sum + purchase.totalWithTax, 0)
     metaParts.push(
       t('tree.buyMeta', {
         worlds: worldSummary(node.purchases),
