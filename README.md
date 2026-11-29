@@ -9,8 +9,13 @@ whole market-board lots so that total gil and travel hops are balanced.
 - Java 21, Spring Boot 4.2, Maven
 - PostgreSQL (Flyway migrations; Spring Data JPA for the catalog, JDBC batch for the bulk import)
 - Caffeine (market price cache)
-- OR-Tools CP-SAT (planned, `optimize` module)
 - springdoc OpenAPI
+
+No server-side solver: the API only validates the request and prepares the
+recipe/pricing model (`POST /api/v1/plans/model`). The plan itself is solved
+in the browser with HiGHS WASM (see `frontend/`). The UI also has a
+browser-only `MANUAL` strategy (craft/buy per node via `locks`, sent to the
+server as `AUTO` + locks).
 
 ## Local run
 
@@ -65,11 +70,12 @@ comes from ffxiv-datamining and Universalis. Please keep usage reasonable.
 - `GET /api/v1/items?q=walnut`
 - `GET /api/v1/items/5371`
 - `GET /api/v1/prices?items=5371,5388&hq=false`
-- `POST /api/v1/plans`
+- `POST /api/v1/plans/model` — validates the request and returns the
+  recipe/pricing model (the browser solves it)
 - `GET /api/v1/meta`
 - `GET /swagger-ui.html`
 
-Example plan request:
+Example model request:
 
 ```json
 {
@@ -81,31 +87,35 @@ Example plan request:
 }
 ```
 
-The response is a Pareto list: each entry trades gil against travel moves. Lots are
-indivisible, so the planner may deliberately overbuy a cheap stack.
+The response is the prepared model (worlds, items, demands, recipes, lots,
+vendors). The browser solves it and produces the Pareto list itself: each
+entry trades gil against travel moves. Lots are indivisible, so the planner
+may deliberately overbuy a cheap stack.
 
 ## Status
 
 M5.4 + интеграция с фронтендом (2026-11-28). Контракт — `docs/frontend-spec.md`
-v0.2, журнал и отчёты — `docs/integration/`. Бэкенд: 67 тестов зелёные;
-фронтенд: 26 unit, 10 compare, 4 e2e. Известные ограничения (time-limit
-солверов, деплой одним origin) — `docs/integration/CONTRACT.md`, раздел P3.
+v0.2, журнал и отчёты — `docs/integration/`. 2026-11-29: серверный солвер
+удалён полностью (нет `POST /api/v1/plans`, CP-SAT/OR-Tools) — расчёт целиком
+в браузере через `/plans/model`. Бэкенд: 138 тестов зелёные; фронтенд — прогон
+диспетчера (`npm run compare` удалён). Известные ограничения (time-limit
+солвера в браузере, деплой одним origin) — `docs/integration/CONTRACT.md`, раздел P3.
 
 ## Tuning for a 2-vCPU VPS
 
-- `app.planner.max-concurrent-solves: 2` — solver semaphore, matches 2 vCPU.
-- `app.planner.queue-timeout-millis: 15000` — beyond that the API returns 503 `planner_busy`.
-- Solver: 2 search workers, 0.5 s per route limit, lots capped at 60 per item.
+- `app.planner.max-concurrent-models: 4` — model-preparation semaphore; once
+  `model-queue-timeout-millis: 10000` expires the API returns 503 `planner_busy`.
+- Lots capped at 60 per item (`app.market.max-lots-per-item`).
 - Universalis requests are chunked by 90 item IDs.
 
-Load test on 2 pinned vCPUs (`taskset -c 2,3`, `-XX:ActiveProcessorCount=2`, `-Xmx1g`,
-remote Postgres, warm price cache):
+Historical load test on 2 pinned vCPUs (`taskset -c 2,3`, `-XX:ActiveProcessorCount=2`,
+`-Xmx1g`, remote Postgres, warm price cache), measured while the server-side
+solver still existed — only the `/plans/model` row applies now:
 
 | Scenario | c=1 | c=8 |
 |---|---|---|
-| Vendor plan (5371×3) | 26 rps, p50 36 ms | 53 rps, p50 126 ms |
-| Craft plan (42870, maxMoves 8) | 3.6 rps, p50 274 ms | 5.1 rps, p50 1238 ms, p99 2235 ms |
+| Vendor plan (5371×3) *(removed endpoint)* | 26 rps, p50 36 ms | 53 rps, p50 126 ms |
+| Craft plan (42870, maxMoves 8) *(removed endpoint)* | 3.6 rps, p50 274 ms | 5.1 rps, p50 1238 ms, p99 2235 ms |
 | `POST /plans/model` (no solve) | — | 270 rps, p50 27 ms |
 
-No errors. RSS 625 MB, heap 192 MB. Heavy plans saturate around 5 rps on 2 vCPU;
-the semaphore keeps latency bounded instead of thrashing the CPU.
+No errors. RSS 625 MB, heap 192 MB.
