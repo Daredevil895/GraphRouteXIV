@@ -52,7 +52,11 @@
 }
 
 /* Selection column hugs the 14px radio: 18px total, 2px side padding.
-   Only this column shrinks — the radio itself stays 14px. */
+   The header's screen-reader label lives in an inner span so the <th> stays
+   a real table cell — putting .srOnly on the cell itself removed it from
+   table layout, which made this column fall back to the body cell (~90px)
+   and dropped the header's bottom border above the first row.
+   Only this column is 18px — the radio itself stays 14px. */
 .paretoBody th:nth-child(1),
 .paretoBody td:nth-child(1) {
   width: 18px;
@@ -69,9 +73,9 @@
 }
 
 /* Moves header: long in RU/DE/FR (e.g. "ПЕРЕХОДЫ"), so it needs a
-   slightly smaller font, tighter padding and no wrapping. The width
-   freed by the narrower radio column keeps the Worlds column as wide
-   as before (and 2px wider). */
+   slightly smaller font, tighter padding and no wrapping. Moves stays a
+   fixed 74px; the space the real 18px radio column reclaims goes to Worlds
+   first and Cost second (see the Cost rule below). */
 .paretoBody th:nth-child(2) {
   padding-left: 5px;
   padding-right: 5px;
@@ -79,14 +83,27 @@
   white-space: nowrap;
 }
 
+/* Real column allocation (table-layout: fixed, global border-box):
+   radio 18px + Moves 74px fixed, Cost a 32% share of the table width
+   (the 6px side padding is inside that 32%), Worlds auto = 68% − 92px.
+   The 32% keeps Cost just under Worlds at every card width, and the space
+   freed by the 18px radio column lands mostly in Worlds, second in Cost. */
 .paretoBody th:nth-child(3),
 .paretoBody td:nth-child(3) {
-  width: 104px;
+  width: 32%;
+  padding-left: 6px;
+  padding-right: 6px;
 }
 
 .paretoBody th {
   font-size: calc(9.8px * var(--font-scale));
   letter-spacing: 0.03em;
+}
+
+/* Cost header: 9px (not 9.8px) so "СТОИМОСТЬ" clears the 6px padding and
+   still ends inside the 32% column at the 260–280px card. */
+.paretoBody th:nth-child(3) {
+  font-size: calc(9px * var(--font-scale));
 }
 
 .paretoBody tbody tr {
@@ -124,10 +141,11 @@
   cursor: pointer;
 }
 
-/* Worlds is the only auto-width column: it absorbs everything left by
-   the radio/Moves/Cost columns (it is 2px wider than before the radio
-   column was tightened), wraps instead of clipping, and never gets a
-   hard max-width. */
+/* Worlds is the only auto-width column: it absorbs the remainder of the
+   table width — 68% − 92px (radio 18px + Moves 74px), so it is always
+   at least as wide as the 32% Cost column (equal at a ~256px table, the
+   narrowest card is 258px) and grows fastest as the card widens.
+   It wraps instead of clipping and never gets a hard max-width. */
 .worldsCell {
   font-size: calc(12.5px * var(--font-scale));
   line-height: 1.35;

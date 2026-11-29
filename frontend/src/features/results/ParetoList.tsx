@@ -80,8 +80,10 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
           <caption className="srOnly">{t('results.title')}</caption>
           <thead>
             <tr>
-              <th scope="col" className="srOnly">
-                {t('results.selectPlan', { index: '' })}
+              <th scope="col">
+                <span className="srOnly">
+                  {t('results.selectPlan', { index: '' })}
+                </span>
               </th>
               <th scope="col" className={styles.movesCell}>
                 {t('results.colMoves')}
