@@ -7,6 +7,7 @@ import type {
 } from '../api/types'
 import {
   buildManualTree,
+  collectManualItemIds,
   estimateBuy,
   estimateBuyForPlan,
   estimateCraftCost,
@@ -105,6 +106,23 @@ const target: ManualTargetInput = {
   quality: 'HQ',
 }
 
+/** Base model whose target recipe also consumes the raw item 300 directly. */
+function recipeViewModel(): PlanModelResponse {
+  const model = baseModel()
+  model.recipes = model.recipes.map((recipe) =>
+    recipe.resultItemId === 100
+      ? {
+          ...recipe,
+          ingredients: [
+            { itemId: 200, amount: 2 },
+            { itemId: 300, amount: 1 },
+          ],
+        }
+      : recipe,
+  )
+  return model
+}
+
 const WORLDS: PlanModelResponse['worlds'] = [
   { id: 39, name: 'Omega', dataCenterId: 'EU', physicalDc: 'Chaos', region: 'EU' },
   { id: 40, name: 'Alpha', dataCenterId: 'EU', physicalDc: 'Chaos', region: 'EU' },
@@ -154,6 +172,72 @@ describe('manual tree builder', () => {
     const allIds = tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)])
     expect(allIds).not.toContain(300)
     expect(allIds).not.toContain(400)
+  })
+
+  it('shows a raw direct ingredient as a buy-only leaf with its quantity', () => {
+    const tree = buildManualTree(recipeViewModel(), basePlan(), [target], {})
+
+    expect(tree[0].children.map((node) => node.itemId)).toEqual([200, 300])
+
+    const raw = tree[0].children[1]
+    expect(raw).toEqual({
+      itemId: 300,
+      name: 'Raw A',
+      hq: false,
+      // 1 per target run × 3 runs from the plan.
+      requiredQuantity: 3,
+      craftable: false,
+      craftUnavailableBecauseHq: false,
+      mode: 'BUY',
+      children: [],
+    })
+  })
+
+  it('applies quality overrides to a raw ingredient without making it craftable', () => {
+    const tree = buildManualTree(recipeViewModel(), basePlan(), [target], {
+      300: 'HQ',
+    })
+    const raw = tree[0].children[1]
+
+    expect(raw.hq).toBe(true)
+    expect(raw.craftable).toBe(false)
+    expect(raw.craftUnavailableBecauseHq).toBe(false)
+    expect(raw.mode).toBe('BUY')
+  })
+
+  it('keeps raw and craft ingredients below level two hidden', () => {
+    const tree = buildManualTree(recipeViewModel(), basePlan(), [target], {})
+    const ids = tree.flatMap((node) => [
+      node.itemId,
+      ...node.children.flatMap((child) => [
+        child.itemId,
+        ...child.children.map((grandchild) => grandchild.itemId),
+      ]),
+    ])
+
+    expect(ids).toEqual([100, 200, 300])
+    // 400 is a level-three ingredient of the 200 subcraft.
+    expect(ids).not.toContain(400)
+    expect(tree[0].children[0].children).toEqual([])
+  })
+
+  it('keeps a bought target childless even with raw ingredients in its recipe', () => {
+    const tree = buildManualTree(
+      recipeViewModel(),
+      basePlan(),
+      [{ ...target, lock: 'BUY' }],
+      {},
+    )
+
+    expect(tree[0].mode).toBe('BUY')
+    expect(tree[0].children).toEqual([])
+  })
+
+  it('keeps raw direct ingredients out of the request item ids', () => {
+    const ids = collectManualItemIds(recipeViewModel(), basePlan(), [target])
+
+    expect([...ids].sort((left, right) => left - right)).toEqual([100, 200])
+    expect(ids.has(300)).toBe(false)
   })
 
   it('uses the plan runs and recipe yield for required quantities', () => {

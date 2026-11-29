@@ -25,7 +25,7 @@ export interface ManualNode {
   craftable: boolean
   craftUnavailableBecauseHq: boolean
   mode: ManualMode
-  /** Direct craftable ingredients only; level 3+ is intentionally never built. */
+  /** Every direct ingredient; level 3+ is intentionally never built. */
   children: ManualNode[]
 }
 
@@ -199,8 +199,9 @@ export function collectManualItemIds(
 }
 
 /**
- * Builds the level-1/2 manual tree: every target plus its direct craftable
- * ingredients. Level 3+ never becomes a node — the solver decides it.
+ * Builds the level-1/2 manual tree: every target plus every direct ingredient
+ * of a crafted target's recipe. Raw/gatherable ingredients show up as buy-only
+ * leaves. Level 3+ never becomes a node — the solver decides it.
  */
 export function buildManualTree(
   model: PlanModelResponse,
@@ -230,15 +231,13 @@ export function buildManualTree(
     // A bought target excludes its recipe, so it must not show subcraft toggles.
     if (recipe && craftable && targetMode === 'CRAFT') {
       for (const ingredient of recipe.ingredients) {
-        if (!hasRecipeFor(model, ingredient.itemId)) {
-          continue
-        }
         const subHq = qualityOverrides[ingredient.itemId] === 'HQ'
         const subRecipe = findRecipe(model, ingredient.itemId, subHq, plan)
         const subCraftable = subRecipe !== undefined
         const subHqUnavailable =
           !subCraftable && subHq && hasRecipeFor(model, ingredient.itemId)
 
+        // Raw/gatherable materials have no recipe, so they are buy/gather-only.
         const subMode: ManualMode = subCraftable
           ? (manualChoices[ingredient.itemId] ?? planFallbackMode(plan, ingredient.itemId))
           : 'BUY'

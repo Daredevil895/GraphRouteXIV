@@ -127,7 +127,7 @@
   font-weight: 650;
 }
 
-/* Collapsed-by-default wrapper around a target's subcrafts. */
+/* Collapsed-by-default wrapper around a target's direct ingredients. */
 .subcrafts {
   padding-left: 15px;
   border-left: 2px solid var(--border);
@@ -226,6 +226,21 @@
   font-weight: 650;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+/* Non-craftable node: buy/gather-only marker, replaces the Craft/Buy toggle. */
+.gatherBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .actions {

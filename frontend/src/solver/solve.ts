@@ -289,20 +289,25 @@ export async function solvePareto(
       options.onProgress?.({ phase: 'solving', k: k + 1, total })
 
       if (statusHasSolution(result.status)) {
-        // `timelimit` (and any other non-optimal status) means the point is a
-        // valid feasible plan but not proven optimal. Keep it if it improves
+        // `timelimit` (and any other non-optimal status) means the point may be
+        // a valid feasible plan but not proven optimal. Keep it if it improves
         // the price, but expose `truncated` so the UI shows "partial solve".
         if (result.status !== 'optimal') {
           truncated = true
         }
         const values = highs.getSolutionValues()
+        // HiGHS can report `timelimit` with an empty/all-zero point and an
+        // infinite objective when it gives up before finding any incumbent.
+        // That is not a plan: accepting it would set `bestCost` to 0 and
+        // discard every real plan that follows.
         if (values.length === mip.raw.numCol) {
-          const totalCost =
+          const totalCost = Math.round(
             typeof result.objective === 'number' && Number.isFinite(result.objective)
-              ? Math.round(result.objective)
-              : Math.round(objectiveFromValues(mip, values))
+              ? result.objective
+              : objectiveFromValues(mip, values),
+          )
 
-          if (totalCost < bestCost) {
+          if (isUsableSolution(values, totalCost) && totalCost < bestCost) {
             plans.push(buildPlan(mip, values, totalCost, result.status === 'optimal'))
             bestCost = totalCost
           }
@@ -347,6 +352,30 @@ function statusHasSolution(status: string): boolean {
     status === 'objectivebound' ||
     status === 'solutionlimit'
   )
+}
+
+/**
+ * Exported for tests: guards against accepting an empty solver point.
+ *
+ * HiGHS may return `status = 'timelimit'` with an all-zero vector and a
+ * non-finite objective when it gives up before finding an incumbent. Such a
+ * point must never become a plan (it would set `bestCost` to 0). A genuine
+ * feasible-but-not-proven-optimal point has at least one nonzero column and a
+ * finite, positive cost, so it is still accepted.
+ */
+export function isUsableSolution(values: Float64Array, cost: number): boolean {
+  if (values.length === 0) {
+    return false
+  }
+  if (!Number.isFinite(cost) || cost <= 0) {
+    return false
+  }
+  for (let column = 0; column < values.length; column += 1) {
+    if (values[column] > 0.5) {
+      return true
+    }
+  }
+  return false
 }
 
 function objectiveFromValues(mip: BuiltMip, values: Float64Array): number {

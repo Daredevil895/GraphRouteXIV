@@ -97,6 +97,8 @@ interface CostLineProps {
   buy: number | null
   craft: number | null
   cheaper: 'BUY' | 'CRAFT' | null
+  /** False for raw/gather-only nodes: only the buy cost is meaningful. */
+  craftable: boolean
   /** Average price per unit of the quick buy estimate (tooltip detail). */
   buyUnit: number | null
   /** Worlds actually used by the quick buy estimate (tooltip detail). */
@@ -105,7 +107,15 @@ interface CostLineProps {
   buyOutsideWorlds: boolean
 }
 
-function CostLine({ buy, craft, cheaper, buyUnit, buyWorlds, buyOutsideWorlds }: CostLineProps) {
+function CostLine({
+  buy,
+  craft,
+  cheaper,
+  craftable,
+  buyUnit,
+  buyWorlds,
+  buyOutsideWorlds,
+}: CostLineProps) {
   const { t, i18n } = useTranslation()
   const gil = (value: number | null) =>
     value === null ? t('common.dash') : formatGil(value, i18n.language, t('common.gil'))
@@ -137,12 +147,14 @@ function CostLine({ buy, craft, cheaper, buyUnit, buyWorlds, buyOutsideWorlds }:
           <span className={styles.cheaperMark}>{t('manual.cheaper')}</span>
         ) : null}
       </span>
-      <span className={cheaper === 'CRAFT' ? styles.cheaper : styles.cost}>
-        {t('manual.craftCost')}: {gil(craft)}
-        {cheaper === 'CRAFT' ? (
-          <span className={styles.cheaperMark}>{t('manual.cheaper')}</span>
-        ) : null}
-      </span>
+      {craftable ? (
+        <span className={cheaper === 'CRAFT' ? styles.cheaper : styles.cost}>
+          {t('manual.craftCost')}: {gil(craft)}
+          {cheaper === 'CRAFT' ? (
+            <span className={styles.cheaperMark}>{t('manual.cheaper')}</span>
+          ) : null}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -181,6 +193,7 @@ function quickCosts(
     buy,
     craft,
     cheaper,
+    craftable: node.craftable,
     buyUnit: estimate.unit,
     buyWorlds: estimate.worlds,
     buyOutsideWorlds: estimate.outsideWorlds,
@@ -347,20 +360,18 @@ export function ManualPanel() {
       buy: null,
       craft: null,
       cheaper: null,
+      craftable: node.craftable,
       buyUnit: null,
       buyWorlds: [],
       buyOutsideWorlds: false,
     }
 
-  const notice = (node: ManualNode) => {
-    if (node.craftUnavailableBecauseHq) {
-      return <p className={styles.note}>{t('manual.hqCraftUnavailable')}</p>
-    }
-    if (!node.craftable) {
-      return <p className={styles.note}>{t('manual.onlyBuy')}</p>
-    }
-    return null
-  }
+  // Non-craftable nodes are announced by the row badge instead; only the
+  // HQ-specific warning needs a note of its own.
+  const notice = (node: ManualNode) =>
+    node.craftUnavailableBecauseHq ? (
+      <p className={styles.note}>{t('manual.hqCraftUnavailable')}</p>
+    ) : null
 
   const comparisonFor = (node: ManualNode) => comparisons[nodeKey(node)]
   const isBusy = (node: ManualNode) => pendingKey === nodeKey(node)
@@ -403,29 +414,35 @@ export function ManualPanel() {
                     </span>
                   </span>
                 </span>
-                <ModeToggle
-                  mode={node.mode}
-                  craftable={node.craftable}
-                  label={node.name}
-                  onChange={(mode) => setLock(node.itemId, mode)}
-                />
+                {node.craftable ? (
+                  <ModeToggle
+                    mode={node.mode}
+                    craftable
+                    label={node.name}
+                    onChange={(mode) => setLock(node.itemId, mode)}
+                  />
+                ) : (
+                  <span className={styles.gatherBadge}>{t('manual.onlyBuy')}</span>
+                )}
               </div>
 
               {notice(node)}
 
-              <NodeActions
-                comparison={comparisonFor(node)}
-                busy={isBusy(node)}
-                disabled={manualComparing || pendingKey !== null}
-                onCompare={() => void runCompare(node)}
-              />
+              {node.craftable ? (
+                <NodeActions
+                  comparison={comparisonFor(node)}
+                  busy={isBusy(node)}
+                  disabled={manualComparing || pendingKey !== null}
+                  onCompare={() => void runCompare(node)}
+                />
+              ) : null}
 
               <CostLine {...nodeCosts} />
 
               {node.children.length > 0 ? (
                 <details className={styles.subcrafts}>
                   <summary className={styles.subcraftsSummary}>
-                    {t('manual.subcrafts', { count: node.children.length })}
+                    {t('manual.ingredients', { count: node.children.length })}
                   </summary>
                   <ul className={styles.children}>
                     {node.children.map((child, index) => {
@@ -446,24 +463,30 @@ export function ManualPanel() {
                                 </span>
                               </span>
                             </span>
-                            <ModeToggle
-                              mode={child.mode}
-                              craftable={child.craftable}
-                              label={child.name}
-                              onChange={(mode) => setManualChoice(child.itemId, mode)}
-                            />
+                            {child.craftable ? (
+                              <ModeToggle
+                                mode={child.mode}
+                                craftable
+                                label={child.name}
+                                onChange={(mode) => setManualChoice(child.itemId, mode)}
+                              />
+                            ) : (
+                              <span className={styles.gatherBadge}>{t('manual.gatherOnly')}</span>
+                            )}
                           </div>
 
                           {notice(child)}
 
                           <CostLine {...childCosts} />
 
-                          <NodeActions
-                            comparison={comparisonFor(child)}
-                            busy={isBusy(child)}
-                            disabled={manualComparing || pendingKey !== null}
-                            onCompare={() => void runCompare(child)}
-                          />
+                          {child.craftable ? (
+                            <NodeActions
+                              comparison={comparisonFor(child)}
+                              busy={isBusy(child)}
+                              disabled={manualComparing || pendingKey !== null}
+                              onCompare={() => void runCompare(child)}
+                            />
+                          ) : null}
                         </li>
                       )
                     })}
