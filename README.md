@@ -90,15 +90,18 @@ Example model request:
 The response is the prepared model (worlds, items, demands, recipes, lots,
 vendors). The browser solves it and produces the Pareto list itself: each
 entry trades gil against travel moves. Lots are indivisible, so the planner
-may deliberately overbuy a cheap stack.
+may deliberately overbuy a cheap stack. Plan totals include a 5% market tax
+on lots (NPC vendors are untaxed); the rate is `marketTaxPercent` in
+`/api/v1/meta` and `/api/v1/plans/model`.
 
 ## Status
 
 M5.4 + интеграция с фронтендом (2026-11-28). Контракт — `docs/frontend-spec.md`
 v0.2, журнал и отчёты — `docs/integration/`. 2026-11-29: серверный солвер
 удалён полностью (нет `POST /api/v1/plans`, CP-SAT/OR-Tools) — расчёт целиком
-в браузере через `/plans/model`. Бэкенд: 138 тестов зелёные; фронтенд — прогон
-диспетчера (`npm run compare` удалён). Известные ограничения (time-limit
+в браузере через `/plans/model`; волны 1–2 (включая `MANUAL`) и налог 5%
+реализованы 2026-11-29. Бэкенд: 139 тестов зелёные; фронтенд: 85 тестов,
+e2e 4/4 (`npm run compare` удалён). Известные ограничения (time-limit
 солвера в браузере, деплой одним origin) — `docs/integration/CONTRACT.md`, раздел P3.
 
 ## Tuning for a 2-vCPU VPS
