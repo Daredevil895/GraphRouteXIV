@@ -149,17 +149,6 @@ export default {
     buyHint: '{{unit}}/pièce · {{worlds}}',
     outsideWorlds: "Une partie de l'achat se trouve dans d'autres mondes.",
   },
-  tree: {
-    title: 'Arbre de fabrication et achats',
-    hint: 'Dépliez les nœuds pour voir la recette. Les quantités tiennent compte de tous les lancements.',
-    craft: 'fabrication',
-    buy: 'achat',
-    vendor: 'vendeur',
-    leftover: 'reste',
-    craftMeta: '{{runs}} × {{yield}} = {{produced}}',
-    buyMeta: '{{worlds}} · {{total}}',
-    leftoverMeta: 'reste {{quantity}}',
-  },
   errors: {
     title: 'Impossible de construire le plan',
     badRequest: "Requête refusée. Vérifiez les objectifs et le monde d'attache.",

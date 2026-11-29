@@ -155,17 +155,6 @@ export default {
     buyHint: '{{unit}}/шт · {{worlds}}',
     outsideWorlds: 'Часть покупки — в других мирах.',
   },
-  tree: {
-    title: 'Дерево крафта и покупки',
-    hint: 'Раскройте узлы, чтобы увидеть рецепт. Количества указаны с учётом всех запусков.',
-    craft: 'крафт',
-    buy: 'покупка',
-    vendor: 'вендор',
-    leftover: 'остаток',
-    craftMeta: '{{runs}} × {{yield}} = {{produced}}',
-    buyMeta: '{{worlds}} · {{total}}',
-    leftoverMeta: 'остаток {{quantity}}',
-  },
   errors: {
     title: 'Не удалось построить план',
     badRequest: 'Запрос отклонён. Проверьте цели и домашний мир.',

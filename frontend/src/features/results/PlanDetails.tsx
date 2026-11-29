@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { PlanOption, Purchase, Quality } from '../../api/types'
+import type { PlanOption, Purchase } from '../../api/types'
 import { CheckIcon, CopyIcon } from '../../components/Icons'
 import { ItemIcon } from '../../components/ItemIcon'
 import { QualityBadge } from '../../components/QualityBadge'
@@ -11,7 +11,6 @@ import { buildPlanText } from '../../lib/copyPlan'
 import { formatGil, formatNumber } from '../../lib/format'
 import { purchaseLocation } from '../../lib/vendor'
 import type { Target } from '../../store/planner'
-import { CraftTree } from './CraftTree'
 import styles from './ResultsPanel.module.css'
 
 interface PlanDetailsProps {
@@ -20,7 +19,6 @@ interface PlanDetailsProps {
   pricesAsOf: string
   homeWorldName: string | null
   targets: Target[]
-  qualityOverrides: Record<number, Quality>
 }
 
 interface PurchaseEntry {
@@ -196,7 +194,6 @@ export function PlanDetails({
   pricesAsOf,
   homeWorldName,
   targets,
-  qualityOverrides,
 }: PlanDetailsProps) {
   const { t, i18n } = useTranslation()
   const [copied, setCopied] = useState(false)
@@ -329,13 +326,6 @@ export function PlanDetails({
             </span>
           </div>
         </div>
-
-        <CraftTree
-          plan={plan}
-          targets={targets}
-          icons={icons}
-          qualityOverrides={qualityOverrides}
-        />
 
         <h3 className={styles.sectionTitle}>{t('results.purchases')}</h3>
         {showRemaining ? (

@@ -149,17 +149,6 @@ export default {
     buyHint: '{{unit}}/item · {{worlds}}',
     outsideWorlds: 'Part of the purchase is in other worlds.',
   },
-  tree: {
-    title: 'Craft and purchase tree',
-    hint: 'Expand nodes to see the recipe. Quantities include all recipe runs.',
-    craft: 'craft',
-    buy: 'buy',
-    vendor: 'vendor',
-    leftover: 'leftover',
-    craftMeta: '{{runs}} × {{yield}} = {{produced}}',
-    buyMeta: '{{worlds}} · {{total}}',
-    leftoverMeta: 'leftover {{quantity}}',
-  },
   errors: {
     title: 'Could not build the plan',
     badRequest: 'The request was rejected. Check the targets and home world.',

@@ -17,7 +17,7 @@ test('search, add a target, calculate and show copy action', async ({ page }) =>
   await expect(page.getByText(/Plan computed/).first()).toBeVisible()
 })
 
-test('HQ target shows quality badges and the craft tree', async ({ page }) => {
+test('HQ target shows quality badges and the recipe panel', async ({ page }) => {
   await page.goto('/')
 
   const search = page.getByRole('searchbox')
@@ -25,10 +25,19 @@ test('HQ target shows quality badges and the craft tree', async ({ page }) => {
   await page.getByRole('button', { name: 'Add Walnut Lumber' }).click()
 
   await page.getByRole('radio', { name: 'HQ' }).first().check()
+  // The Recipe panel only renders for the Manual craft strategy.
+  await page.getByRole('radio', { name: 'Manual' }).check()
+  // A craft-locked target expands into its `Ingredients (N)` summary.
+  await page
+    .getByRole('combobox', { name: 'Mode: Walnut Lumber' })
+    .selectOption('CRAFT')
   await page.getByRole('button', { name: 'Calculate plan' }).click()
 
-  await expect(page.getByText('Craft and purchase tree')).toBeVisible({ timeout: 40_000 })
-  await expect(page.locator('span.badgeHq').first()).toBeVisible()
+  await expect(page.locator('span.badgeHq').first()).toBeVisible({ timeout: 40_000 })
+  await expect(page.getByRole('heading', { name: 'Recipe' })).toBeVisible({
+    timeout: 40_000,
+  })
+  await expect(page.getByText(/Ingredients \(\d+\)/)).toBeVisible({ timeout: 40_000 })
 })
 
 test('NPC vendor purchases show the NPC and zone', async ({ page }) => {

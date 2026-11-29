@@ -92,7 +92,6 @@ export function ResultsPanel() {
   const meta = usePlannerStore((store) => store.meta)
   const homeWorldId = usePlannerStore((store) => store.homeWorldId)
   const targets = usePlannerStore((store) => store.targets)
-  const resultQualityOverrides = usePlannerStore((store) => store.resultQualityOverrides)
   const resultStrategy = usePlannerStore((store) => store.resultStrategy)
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
   const model = usePlannerStore((store) => store.model)
@@ -294,7 +293,6 @@ export function ResultsPanel() {
           pricesAsOf={pricesAsOf ?? ''}
           homeWorldName={homeWorldName}
           targets={targets}
-          qualityOverrides={resultQualityOverrides}
         />
       </div>
 

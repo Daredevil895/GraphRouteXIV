@@ -149,17 +149,6 @@ export default {
     buyHint: '{{unit}}/Stück · {{worlds}}',
     outsideWorlds: 'Ein Teil des Kaufs liegt in anderen Welten.',
   },
-  tree: {
-    title: 'Herstellungs- und Einkaufsbaum',
-    hint: 'Klappe Knoten auf, um das Rezept zu sehen. Mengen enthalten alle Durchläufe.',
-    craft: 'Herstellung',
-    buy: 'Kauf',
-    vendor: 'Händler',
-    leftover: 'Rest',
-    craftMeta: '{{runs}} × {{yield}} = {{produced}}',
-    buyMeta: '{{worlds}} · {{total}}',
-    leftoverMeta: 'Rest {{quantity}}',
-  },
   errors: {
     title: 'Plan konnte nicht erstellt werden',
     badRequest: 'Anfrage abgelehnt. Prüfe Ziele und Heimatwelt.',

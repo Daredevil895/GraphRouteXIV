@@ -262,6 +262,54 @@ describe('planner store manual choices', () => {
     expect(request.locks).toEqual({ 100: 'CRAFT', 200: 'BUY', 300: 'CRAFT' })
   })
 
+  it('keeps a shared ingredient BUY when two CRAFT targets share it', () => {
+    // Owner's manual scenario: targets A (100) and B (101) are both craft-locked
+    // and share the same direct craftable ingredients C (200) and D (300).
+    const base = manualModel()
+    const model: PlanModelResponse = {
+      ...base,
+      items: [...base.items, { itemId: 101, name: 'Other Target', canBeHq: true }],
+      recipes: [
+        ...base.recipes,
+        {
+          id: 4,
+          resultItemId: 101,
+          yield: 1,
+          canHq: true,
+          ingredients: [
+            { itemId: 200, amount: 1 },
+            { itemId: 300, amount: 1 },
+          ],
+        },
+      ],
+    }
+    const targets: Target[] = [
+      { ...manualTarget, lock: 'CRAFT' },
+      { ...manualTarget, itemId: 101, name: 'Other Target', lock: 'CRAFT' },
+    ]
+
+    const request = buildPlanRequest({
+      homeWorldId: 39,
+      targets,
+      maxMoves: 8,
+      includeVendors: true,
+      craftStrategy: 'MANUAL',
+      manualChoices: { 200: 'BUY', 300: 'BUY' },
+      qualityOverrides: {},
+      model,
+      plan: manualPlan,
+    })
+
+    // The server has no MANUAL enum: the strategy downgrades to AUTO.
+    expect(request.craftStrategy).toBe('AUTO')
+    expect(request.locks).toEqual({ 100: 'CRAFT', 101: 'CRAFT', 200: 'BUY', 300: 'BUY' })
+    // The shared ingredient keeps its manual choice instead of a target lock.
+    expect(request.locks?.['200']).toBe('BUY')
+    expect(request.locks?.['300']).toBe('BUY')
+    expect(request.locks?.['100']).toBe('CRAFT')
+    expect(request.locks?.['101']).toBe('CRAFT')
+  })
+
   it('requests pricing without locks while the solve keeps manual locks', () => {
     const target = { ...manualTarget, lock: 'CRAFT' as const }
     const pricing = buildPricingRequest({
