@@ -180,52 +180,114 @@
 
 .costs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+  flex-direction: column;
+  gap: 3px;
   min-height: calc(18px * var(--font-scale));
   font-size: calc(12px * var(--font-scale));
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.cost {
-  display: inline-flex;
+.costGroup {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px 12px;
 }
 
-.cheaper {
+.variant {
   display: inline-flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.variant strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.details {
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-muted);
+}
+
+.detailsSummary {
+  padding: 2px 0;
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.detailsSummary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 5px 0 0;
+  padding-left: 13px;
+  border-left: 2px solid var(--border);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.groupTitle {
+  font-weight: 600;
   color: var(--text);
 }
 
-/* Quick buy value: compact, with the unit/worlds detail in the tooltip. */
-.buyValue {
+.lots {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-variant-numeric: tabular-nums;
 }
 
-.buyValue[title] {
-  cursor: help;
+.lot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 10px;
+  align-items: baseline;
 }
 
-.outsideMark {
-  margin-left: 1px;
-  color: var(--warning);
-  font-weight: 700;
-  cursor: help;
+.lotWorld {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cheaperMark {
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: calc(10px * var(--font-scale));
-  font-weight: 650;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+.lotQty,
+.lotUnit {
+  color: var(--text-dim);
+}
+
+.lotTotal {
+  color: var(--text);
+}
+
+.noOffers {
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.craftNumbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Non-craftable node: buy/gather-only marker, replaces the Craft/Buy toggle. */
@@ -241,31 +303,6 @@
   font-weight: 650;
   letter-spacing: 0.02em;
   white-space: nowrap;
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-
-.exact {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.exact strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.compareError {
-  color: var(--danger);
 }
 
 @media (max-width: 700px) {

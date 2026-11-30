@@ -11,7 +11,10 @@ data/icons/
 
 # Internal development notes and developer-only tooling
 docs/
+архив md/
 frontend/README.md
 deploy/README.md
 frontend/dev/
+frontend-archive/
 graphify-out/
+.hallmark/

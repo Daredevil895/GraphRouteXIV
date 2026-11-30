@@ -196,7 +196,7 @@ export function SettingsPanel() {
             )}
           </button>
 
-          {solverProgress ? (
+          {busy ? (
             <button type="button" className="btn btnBlock" onClick={cancelSolve}>
               {t('settings.cancel')}
             </button>

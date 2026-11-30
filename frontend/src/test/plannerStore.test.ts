@@ -149,7 +149,6 @@ beforeEach(() => {
     model: null,
     pricingModel: null,
     manualChoices: {},
-    manualComparing: false,
     resultStrategy: null,
     solverTruncated: false,
     itemsUnavailable: null,
@@ -356,158 +355,28 @@ describe('planner store manual choices', () => {
     expect(request.locks?.['300']).toBeUndefined()
   })
 
-  it('refuses a second comparison while one is running and clears the flag', async () => {
-    const model = manualModel()
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
-    vi.mocked(solveInWorker).mockResolvedValue({
-      plans: [manualPlan],
-      truncated: false,
-      cancelled: false,
-      elapsedMs: 0,
-      pricesAsOf: model.pricesAsOf,
-      warnings: [],
-    } satisfies WorkerSolveResult)
-
-    usePlannerStore.setState({
-      model,
-      plans: [manualPlan],
-      targets: [{ ...manualTarget }],
-      craftStrategy: 'MANUAL',
-      status: 'success',
-    })
-
-    const store = usePlannerStore.getState()
-    const first = store.compareManual(manualTarget.itemId, false)
-    const second = await store.compareManual(manualTarget.itemId, false)
-
-    expect(second).toEqual({ buy: null, craft: null, error: 'busy' })
-
-    const result = await first
-    expect(result.buy).toBe(manualPlan.totalCost)
-    expect(usePlannerStore.getState().manualComparing).toBe(false)
-  })
-
-  it('reports a partial comparison failure but keeps the successful side', async () => {
-    const model = manualModel()
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
-    vi.mocked(solveInWorker)
-      .mockResolvedValueOnce({
-        plans: [manualPlan],
-        truncated: false,
-        cancelled: false,
-        elapsedMs: 0,
-        pricesAsOf: model.pricesAsOf,
-        warnings: [],
-      } satisfies WorkerSolveResult)
-      .mockRejectedValueOnce(new Error('boom'))
-
-    usePlannerStore.setState({
-      model,
-      plans: [manualPlan],
-      targets: [{ ...manualTarget }],
-      craftStrategy: 'MANUAL',
-      status: 'success',
-    })
-
-    const result = await usePlannerStore
-      .getState()
-      .compareManual(manualTarget.itemId, false)
-
-    expect(result.buy).toBe(manualPlan.totalCost)
-    expect(result.craft).toBeNull()
-    expect(result.error).toBe('boom')
-    expect(usePlannerStore.getState().manualComparing).toBe(false)
-  })
-
-  it('keeps the feasible side when the other scenario is infeasible', async () => {
-    const model = manualModel()
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
-    vi.mocked(solveInWorker)
-      .mockResolvedValueOnce({
-        plans: [manualPlan],
-        truncated: false,
-        cancelled: false,
-        elapsedMs: 0,
-        pricesAsOf: model.pricesAsOf,
-        warnings: [],
-      } satisfies WorkerSolveResult)
-      .mockResolvedValueOnce({
-        plans: [],
-        truncated: false,
-        cancelled: false,
-        elapsedMs: 0,
-        pricesAsOf: model.pricesAsOf,
-        warnings: [],
-      } satisfies WorkerSolveResult)
-
-    usePlannerStore.setState({
-      model,
-      plans: [manualPlan],
-      targets: [{ ...manualTarget }],
-      craftStrategy: 'MANUAL',
-      status: 'success',
-    })
-
-    const result = await usePlannerStore
-      .getState()
-      .compareManual(manualTarget.itemId, false)
-
-    expect(result.buy).toBe(manualPlan.totalCost)
-    expect(result.craft).toBeNull()
-    expect(result.error).toBeUndefined()
-    expect(usePlannerStore.getState().manualComparing).toBe(false)
-  })
-
-  it('reports infeasible only when every scenario is infeasible', async () => {
-    const model = manualModel()
-    const infeasible: WorkerSolveResult = {
-      plans: [],
-      truncated: false,
-      cancelled: false,
-      elapsedMs: 0,
-      pricesAsOf: model.pricesAsOf,
-      warnings: [],
+  it('keeps a BUY lock for a direct ingredient pruned from the model', () => {
+    const base = manualModel()
+    // After a BUY-locked solve the server prunes recipes of buy-only items.
+    const model: PlanModelResponse = {
+      ...base,
+      recipes: base.recipes.filter((recipe) => recipe.resultItemId === 100),
     }
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
-    vi.mocked(solveInWorker).mockResolvedValue(infeasible)
 
-    usePlannerStore.setState({
-      model,
-      plans: [manualPlan],
-      targets: [{ ...manualTarget }],
+    const request = buildPlanRequest({
+      homeWorldId: 39,
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      maxMoves: 8,
+      includeVendors: true,
       craftStrategy: 'MANUAL',
-      status: 'success',
+      manualChoices: { 200: 'BUY' },
+      qualityOverrides: {},
+      model,
+      plan: manualPlan,
     })
 
-    const result = await usePlannerStore
-      .getState()
-      .compareManual(manualTarget.itemId, false)
-
-    expect(result.buy).toBeNull()
-    expect(result.craft).toBeNull()
-    expect(result.error).toBe('infeasible')
-    expect(usePlannerStore.getState().manualComparing).toBe(false)
-  })
-
-  it('reports a technical failure and clears the busy flag', async () => {
-    const model = manualModel()
-    vi.mocked(fetchPlanModel).mockRejectedValue(new Error('network down'))
-
-    usePlannerStore.setState({
-      model,
-      plans: [manualPlan],
-      targets: [{ ...manualTarget }],
-      craftStrategy: 'MANUAL',
-      status: 'success',
-    })
-
-    const result = await usePlannerStore
-      .getState()
-      .compareManual(manualTarget.itemId, false)
-
-    expect(result).toEqual({ buy: null, craft: null, error: 'network down' })
-    expect(solveInWorker).not.toHaveBeenCalled()
-    expect(usePlannerStore.getState().manualComparing).toBe(false)
+    expect(model.recipes.some((recipe) => recipe.resultItemId === 200)).toBe(false)
+    expect(request.locks).toEqual({ 100: 'CRAFT', 200: 'BUY' })
   })
 
   it('does not schedule any recalculation when a quality override changes', () => {
@@ -617,6 +486,41 @@ describe('planner store explicit recalculation', () => {
 
     // Restore settings the other tests assume.
     usePlannerStore.setState({ homeWorldId: DEFAULT_HOME_WORLD_ID, includeVendors: true })
+  })
+
+  it('cancels an in-flight model fetch and returns to idle without solving', async () => {
+    let receivedSignal: AbortSignal | undefined
+    vi.mocked(fetchPlanModel).mockImplementation(
+      (_body, signal) =>
+        new Promise<PlanModelResponse>((_resolve, reject) => {
+          receivedSignal = signal
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          )
+        }),
+    )
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }],
+      plans: [],
+      craftStrategy: 'AUTO',
+      status: 'idle',
+      dirty: false,
+    })
+
+    const pending = usePlannerStore.getState().calculate()
+    expect(usePlannerStore.getState().status).toBe('loading')
+
+    usePlannerStore.getState().cancelSolve()
+
+    expect(receivedSignal?.aborted).toBe(true)
+    await pending
+
+    const state = usePlannerStore.getState()
+    expect(state.status).toBe('idle')
+    expect(state.isRefreshing).toBe(false)
+    expect(state.error).toBeNull()
+    expect(solveInWorker).not.toHaveBeenCalled()
   })
 
   it('fetches the model and runs the solver only on an explicit calculate()', async () => {

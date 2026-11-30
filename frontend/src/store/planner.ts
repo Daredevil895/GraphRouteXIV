@@ -15,10 +15,8 @@ import type {
 } from '../api/types'
 import {
   applyManualSeed,
-  canCraft,
   collectManualItemIds,
   seedManualChoices,
-  type ManualComparison,
   type ManualMode,
 } from '../lib/manual'
 import { getHomeWorlds } from '../lib/worlds'
@@ -114,7 +112,6 @@ interface PlannerState {
    */
   pricingModel: PlanModelResponse | null
   manualChoices: Record<number, ManualMode>
-  manualComparing: boolean
 
   status: Status
   isRefreshing: boolean
@@ -148,7 +145,6 @@ interface PlannerState {
   clearQualityOverrides: () => void
   setManualChoice: (itemId: number, mode: ManualMode) => void
   clearManualChoices: () => void
-  compareManual: (itemId: number, hq: boolean) => Promise<ManualComparison>
   dismissItemsUnavailable: () => void
   selectPlan: (index: number) => void
   cancelSolve: () => void
@@ -160,6 +156,8 @@ interface PlannerState {
 
 // Module-level cache survives component unmounts, but not a page reload.
 let cachedResult: CachedResult | null = null
+/** In-flight `/plans/model` fetch; Cancel aborts it before the worker starts. */
+let modelAbortController: AbortController | null = null
 
 function requestKey(body: PlanRequest): string {
   const locks = Object.fromEntries(
@@ -365,15 +363,7 @@ function materialState(
   return { materialOptions, qualityOverrides }
 }
 
-const SOLVER_WAIT_RETRY_MS = 50
-const SOLVER_WAIT_MAX_RETRIES = 60
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
 export const usePlannerStore = create<PlannerState>()((set, get) => {
-  let compareRunToken = 0
   // Target locks captured on entering MANUAL, restored when leaving it.
   let savedTargetLocks: Record<number, LockMode> | null = null
   // Unlocked pricing model for quick estimates: fetched only on an explicit
@@ -441,19 +431,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     return applyManualSeed(state.targets, state.manualChoices, seed)
   }
 
-  const waitForIdleSolver = async (attempt = 0): Promise<boolean> => {
-    const state = get()
-    if (state.status !== 'loading' && !state.isRefreshing && !state.solverProgress) {
-      return true
-    }
-    cancelWorkerSolve()
-    if (attempt >= SOLVER_WAIT_MAX_RETRIES) {
-      return false
-    }
-    await sleep(SOLVER_WAIT_RETRY_MS)
-    return waitForIdleSolver(attempt + 1)
-  }
-
   return {
   meta: null,
   metaLoading: false,
@@ -469,7 +446,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
   model: null,
   pricingModel: null,
   manualChoices: {},
-  manualComparing: false,
 
   status: 'idle',
   isRefreshing: false,
@@ -788,103 +764,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     })
   },
 
-  compareManual: async (itemId, hq) => {
-    const state = get()
-    // Guard first: exactly one comparison may own the worker at a time.
-    if (state.manualComparing) {
-      return { buy: null, craft: null, error: 'busy' }
-    }
-    if (!state.model) {
-      return { buy: null, craft: null, error: 'no-model' }
-    }
-
-    const runToken = ++compareRunToken
-    set({ manualComparing: true })
-
-    const result: ManualComparison = { buy: null, craft: null }
-    // A thrown error or a cancelled solve is a technical failure; an empty plan
-    // list only means that scenario has no feasible plan.
-    let failure: string | undefined
-    let technicalFailures = 0
-    let infeasibleScenarios = 0
-    const modes: ManualMode[] = canCraft(state.model, itemId, hq)
-      ? ['BUY', 'CRAFT']
-      : ['BUY']
-
-    try {
-      const base = buildPlanRequest({
-        homeWorldId: state.homeWorldId,
-        targets: state.targets,
-        maxMoves: state.maxMoves,
-        includeVendors: state.includeVendors,
-        craftStrategy: 'MANUAL',
-        manualChoices: state.manualChoices,
-        qualityOverrides: state.qualityOverrides,
-        model: state.model,
-        plan: state.plans[state.selectedPlan] ?? state.plans[0] ?? null,
-      })
-
-      // The worker accepts one solve at a time; run the two scenario solves
-      // sequentially and never touch the main plan state.
-      for (const mode of modes) {
-        try {
-          if (!(await waitForIdleSolver())) {
-            throw new Error('solver busy')
-          }
-          const body: PlanRequest = {
-            ...base,
-            locks: { ...base.locks, [String(itemId)]: mode },
-          }
-          const model = await fetchPlanModel(body)
-          const outcome = await solveInWorker(model, {
-            maxMoves: body.maxMoves,
-            timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
-            budgetMs: defaultBudgetMs(body.maxMoves),
-            limits: resolveLimits(state.meta?.limits, state.meta?.routeCost),
-          })
-          if (outcome.cancelled) {
-            failure = 'cancelled'
-            technicalFailures += 1
-          } else if (outcome.plans.length === 0) {
-            infeasibleScenarios += 1
-          } else {
-            const cheapest = outcome.plans.reduce(
-              (min, plan) => Math.min(min, plan.totalCost),
-              Number.POSITIVE_INFINITY,
-            )
-            if (Number.isFinite(cheapest)) {
-              if (mode === 'BUY') {
-                result.buy = cheapest
-              } else {
-                result.craft = cheapest
-              }
-            } else {
-              failure = 'incomplete'
-              technicalFailures += 1
-            }
-          }
-        } catch (caught) {
-          failure = caught instanceof Error ? caught.message : 'error'
-          technicalFailures += 1
-        }
-      }
-    } finally {
-      // A newer run must keep ownership; only the current token may clear it.
-      if (compareRunToken === runToken) {
-        set({ manualComparing: false })
-      }
-    }
-
-    if (technicalFailures > 0) {
-      // Hard failure: no trustworthy number for at least one scenario.
-      result.error = failure ?? 'incomplete'
-    } else if (infeasibleScenarios === modes.length) {
-      // Only "no feasible plan" answers: the comparison found nothing to show.
-      result.error = 'infeasible'
-    }
-    return result
-  },
-
   dismissItemsUnavailable: () => {
     const state = get()
     set({
@@ -899,15 +778,13 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
   },
 
   cancelSolve: () => {
+    modelAbortController?.abort()
     cancelWorkerSolve()
   },
 
   calculate: async (options) => {
     const state = get()
     if (state.targets.length === 0) {
-      return
-    }
-    if (state.manualComparing) {
       return
     }
     if (state.status === 'loading' || state.isRefreshing || state.solverProgress) {
@@ -931,6 +808,9 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     })
     const key = requestKey(body)
     const hasPlans = state.plans.length > 0
+    const controller = new AbortController()
+    modelAbortController = controller
+    let cancelled = false
 
     set({
       status: hasPlans ? 'success' : 'loading',
@@ -941,7 +821,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     })
 
     try {
-      const model = await fetchPlanModel(body)
+      const model = await fetchPlanModel(body, controller.signal)
 
       set({ ...materialState(model, get().qualityOverrides), model })
 
@@ -1025,6 +905,15 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         itemsUnavailable: null,
       })
     } catch (error) {
+      if (controller.signal.aborted) {
+        cancelled = true
+        set({
+          status: hasPlans ? 'success' : 'idle',
+          isRefreshing: false,
+          error: null,
+        })
+        return
+      }
       if (error instanceof SolverCancelledError) {
         set({
           status: hasPlans ? 'success' : 'idle',
@@ -1047,8 +936,11 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
             : null,
       })
     } finally {
+      if (modelAbortController === controller) {
+        modelAbortController = null
+      }
       set({ solverProgress: null })
-      if (uiStrategy === 'MANUAL') {
+      if (!cancelled && uiStrategy === 'MANUAL') {
         // The user asked for a calculation: refresh the unlocked panel prices
         // too, without forcing a market refresh (`refresh: false`).
         void refreshPricingModel()

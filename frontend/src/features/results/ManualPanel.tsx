@@ -1,19 +1,18 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { PlanModelResponse, Quality } from '../../api/types'
 import { ItemIcon } from '../../components/ItemIcon'
 import { QualityBadge } from '../../components/QualityBadge'
 import { useItemIcons } from '../../hooks/useItemIcons'
 import { formatGil } from '../../lib/format'
 import {
+  priceBuy,
+  priceCraft,
+  type SkuBuyPrice,
+  type SkuCraftPrice,
+} from '../../lib/lots'
+import {
   buildManualTree,
-  estimateBuyForPlan,
-  estimateCraftCost,
-  storeComparison,
-  type ManualBuyContext,
-  type ManualComparison,
-  type ManualComparisonState,
   type ManualMode,
   type ManualNode,
 } from '../../lib/manual'
@@ -52,152 +51,103 @@ function ModeToggle({ mode, craftable, label, onChange }: ModeToggleProps) {
   )
 }
 
-interface NodeActionsProps {
-  comparison?: ManualComparison
-  busy: boolean
-  disabled: boolean
-  onCompare: () => void
+interface NodePrices {
+  buy: SkuBuyPrice
+  craft: SkuCraftPrice | null
 }
 
-function NodeActions({ comparison, busy, disabled, onCompare }: NodeActionsProps) {
+interface PriceDetailsProps extends NodePrices {
+  craftable: boolean
+}
+
+/** Collapsible per-node breakdown of the selected lots for both strategies. */
+function PriceDetails({ buy, craft, craftable }: PriceDetailsProps) {
   const { t, i18n } = useTranslation()
-  const gil = (value: number | null) =>
-    value === null ? t('common.dash') : formatGil(value, i18n.language, t('common.gil'))
+  const gil = (value: number) => formatGil(value, i18n.language, t('common.gil'))
+
+  const groups = [
+    { key: 'optimal', label: t('manual.minTotal'), buy: buy.optimal, craft: craft?.optimal ?? null },
+    { key: 'unit', label: t('manual.unitTotal'), buy: buy.unit, craft: craft?.unit ?? null },
+  ]
 
   return (
-    <div className={styles.actions}>
-      <button
-        type="button"
-        className="btn"
-        onClick={onCompare}
-        disabled={disabled}
-        aria-busy={busy}
-      >
-        {busy ? <span className="spinner" aria-hidden="true" /> : null}
-        {t('manual.whatIf')}
-      </button>
-      {comparison ? (
-        <span className={styles.exact} title={t('manual.exactHint')}>
-          <span>
-            {t('manual.exactBuy')}: <strong>{gil(comparison.buy)}</strong>
-          </span>
-          <span>
-            {t('manual.exactCraft')}: <strong>{gil(comparison.craft)}</strong>
-          </span>
-          {comparison.error ? (
-            <span className={styles.compareError}>{t('manual.compareFailed')}</span>
-          ) : null}
-        </span>
-      ) : null}
-    </div>
+    <details className={styles.details}>
+      <summary className={styles.detailsSummary}>{t('manual.details')}</summary>
+      <div className={styles.groups}>
+        {groups.map((group) => (
+          <div key={group.key} className={styles.group}>
+            <div className={styles.groupTitle}>{group.label}</div>
+            {group.buy ? (
+              <ul className={styles.lots}>
+                {group.buy.lots.map((lot, index) => (
+                  <li key={index} className={styles.lot}>
+                    <span className={styles.lotWorld}>
+                      {lot.world}
+                      {lot.vendor ? ` · ${t('manual.npc')}` : ''}
+                    </span>
+                    <span className={styles.lotQty}>×{lot.quantity}</span>
+                    <span className={styles.lotUnit}>{gil(lot.unitPrice)}</span>
+                    <span className={styles.lotTotal}>{gil(lot.total)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.noOffers}>{t('manual.noOffers')}</p>
+            )}
+            {craftable ? (
+              <div className={styles.craftNumbers}>
+                <span>
+                  {t('manual.lotTotal')}: {group.craft ? gil(group.craft.total) : t('common.dash')}
+                </span>
+                <span>
+                  {t('manual.ingredientCost')}:{' '}
+                  {group.craft ? gil(group.craft.costBasis) : t('common.dash')}
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </details>
   )
 }
 
-interface CostLineProps {
-  buy: number | null
-  craft: number | null
-  cheaper: 'BUY' | 'CRAFT' | null
-  /** False for raw/gather-only nodes: only the buy cost is meaningful. */
+interface CostSummaryProps extends NodePrices {
   craftable: boolean
-  /** Average price per unit of the quick buy estimate (tooltip detail). */
-  buyUnit: number | null
-  /** Worlds actually used by the quick buy estimate (tooltip detail). */
-  buyWorlds: string[]
-  /** True when part of the buy came from outside the selected plan's worlds. */
-  buyOutsideWorlds: boolean
 }
 
-function CostLine({
-  buy,
-  craft,
-  cheaper,
-  craftable,
-  buyUnit,
-  buyWorlds,
-  buyOutsideWorlds,
-}: CostLineProps) {
+/** Two buy totals and, when craftable, two craft totals — always visible. */
+function CostSummary({ buy, craft, craftable }: CostSummaryProps) {
   const { t, i18n } = useTranslation()
-  const gil = (value: number | null) =>
-    value === null ? t('common.dash') : formatGil(value, i18n.language, t('common.gil'))
-
-  // Compact one-line value: the details live in the tooltip, not in the row.
-  const buyTitle =
-    buy !== null && buyUnit !== null
-      ? t('manual.buyHint', {
-          unit: formatGil(buyUnit, i18n.language, t('common.gil')),
-          worlds: buyWorlds.length > 0 ? buyWorlds.join(', ') : t('common.dash'),
-        })
-      : undefined
-  const outside = buy !== null && buyOutsideWorlds
+  const gil = (value: number | null | undefined) =>
+    value === null || value === undefined
+      ? t('common.dash')
+      : formatGil(value, i18n.language, t('common.gil'))
 
   return (
     <div className={styles.costs}>
-      <span className={cheaper === 'BUY' ? styles.cheaper : styles.cost}>
-        {t('manual.buyCost')}:{' '}
-        <span className={styles.buyValue} title={buyTitle}>
-          {gil(buy)}
-          {outside ? (
-            <span className={styles.outsideMark} title={t('manual.outsideWorlds')}>
-              <span aria-hidden="true">*</span>
-              <span className="srOnly">{t('manual.outsideWorlds')}</span>
-            </span>
-          ) : null}
+      <span className={styles.costGroup}>
+        {t('manual.buyCost')}
+        <span className={styles.variant}>
+          {t('manual.minTotal')} <strong>{gil(buy.optimal?.total)}</strong>
         </span>
-        {cheaper === 'BUY' ? (
-          <span className={styles.cheaperMark}>{t('manual.cheaper')}</span>
-        ) : null}
+        <span className={styles.variant}>
+          {t('manual.unitTotal')} <strong>{gil(buy.unit?.total)}</strong>
+        </span>
       </span>
       {craftable ? (
-        <span className={cheaper === 'CRAFT' ? styles.cheaper : styles.cost}>
-          {t('manual.craftCost')}: {gil(craft)}
-          {cheaper === 'CRAFT' ? (
-            <span className={styles.cheaperMark}>{t('manual.cheaper')}</span>
-          ) : null}
+        <span className={styles.costGroup}>
+          {t('manual.craftCost')}
+          <span className={styles.variant}>
+            {t('manual.minTotal')} <strong>{gil(craft?.optimal?.total)}</strong>
+          </span>
+          <span className={styles.variant}>
+            {t('manual.unitTotal')} <strong>{gil(craft?.unit?.total)}</strong>
+          </span>
         </span>
       ) : null}
     </div>
   )
-}
-
-function quickCosts(
-  model: PlanModelResponse,
-  node: ManualNode,
-  qualityOverrides: Record<number, Quality>,
-  buyContext: ManualBuyContext,
-): CostLineProps {
-  const estimate = estimateBuyForPlan(
-    model,
-    node.itemId,
-    node.hq,
-    node.requiredQuantity,
-    buyContext,
-  )
-  const buy = estimate.total
-  const craft = node.craftable
-    ? estimateCraftCost(
-        model,
-        node.itemId,
-        node.hq,
-        node.requiredQuantity,
-        qualityOverrides,
-        buyContext,
-      )
-    : null
-  const cheaper =
-    buy !== null && craft !== null && buy !== craft
-      ? buy < craft
-        ? 'BUY'
-        : 'CRAFT'
-      : null
-  return {
-    buy,
-    craft,
-    cheaper,
-    craftable: node.craftable,
-    buyUnit: estimate.unit,
-    buyWorlds: estimate.worlds,
-    buyOutsideWorlds: estimate.outsideWorlds,
-  }
 }
 
 function nodeKey(node: ManualNode): string {
@@ -218,14 +168,9 @@ export function ManualPanel() {
   const setLock = usePlannerStore((store) => store.setLock)
   const setManualChoice = usePlannerStore((store) => store.setManualChoice)
   const clearManualChoices = usePlannerStore((store) => store.clearManualChoices)
-  const compareManual = usePlannerStore((store) => store.compareManual)
-  const manualComparing = usePlannerStore((store) => store.manualComparing)
   const status = usePlannerStore((store) => store.status)
   const isRefreshing = usePlannerStore((store) => store.isRefreshing)
   const solverProgress = usePlannerStore((store) => store.solverProgress)
-
-  // What-if compares run through waitForIdleSolver, which would cancel an
-  // active main plan solve; block them until the solve is idle.
   const calculating = status === 'loading' || isRefreshing || solverProgress !== null
 
   // Icons the solver already knows: avoids one refetch per item per row.
@@ -241,12 +186,6 @@ export function ManualPanel() {
     return map
   }, [model, pricingModel])
 
-  const [comparisonState, setComparisonState] = useState<ManualComparisonState>({
-    signature: null,
-    map: {},
-  })
-  const [pendingKey, setPendingKey] = useState<string | null>(null)
-
   const plan = plans[selectedPlan] ?? plans[0]
   // Quick estimates use the unlocked pricing model so a CRAFT lock cannot hide
   // the node's buy price. Fall back to the main model if pricing failed.
@@ -259,80 +198,36 @@ export function ManualPanel() {
     [pricingSource, plan, targets, qualityOverrides, manualChoices],
   )
 
-  // Quick estimates follow the selected Pareto plan: its worlds plus home.
-  const homeWorldName = pricingSource
-    ? (pricingSource.worlds.find((world) => world.id === pricingSource.homeWorldId)?.name ??
-      null)
-    : null
-  const buyContext = useMemo<ManualBuyContext | undefined>(
-    () => (plan ? { plan, homeWorldName, includeVendors } : undefined),
-    [plan, homeWorldName, includeVendors],
-  )
-
-  // Signature deliberately excludes manualChoices: changing a toggle keeps the
-  // exact comparison, while a new target/plan/quality/node set invalidates it.
-  const comparisonSignature = useMemo(
-    () =>
-      JSON.stringify({
-        model: pricingSource?.pricesAsOf ?? null,
-        targets: targets.map((target) => [
-          target.itemId,
-          target.quantity,
-          target.quality,
-          target.lock,
-        ]),
-        quality: Object.entries(qualityOverrides).sort(
-          ([left], [right]) => Number(left) - Number(right),
-        ),
-        plan: plan
-          ? [
-              plan.moves,
-              plan.totalCost,
-              plan.crafts.map((craft) => [
-                craft.itemId,
-                craft.hq,
-                craft.runs,
-                craft.recipeId,
-              ]),
-              plan.purchases.map((purchase) => [
-                purchase.itemId,
-                purchase.hq,
-                purchase.quantity,
-              ]),
-              plan.leftovers.map((leftover) => [
-                leftover.itemId,
-                leftover.hq,
-                leftover.quantity,
-              ]),
-            ]
-          : null,
-        nodes: tree.map((node) => [
-          node.itemId,
-          node.hq,
-          node.requiredQuantity,
-          node.children.map((child) => [
-            child.itemId,
-            child.hq,
-            child.requiredQuantity,
-          ]),
-        ]),
-      }),
-    [pricingSource, plan, targets, qualityOverrides, tree],
-  )
-
-  const costs = useMemo(() => {
-    const map = new Map<ManualNode, CostLineProps>()
-    if (!pricingSource || !buyContext) {
+  // EU-wide whole-lot prices for every node; craft buys its direct ingredients.
+  const prices = useMemo(() => {
+    const map = new Map<ManualNode, NodePrices>()
+    if (!pricingSource) {
       return map
     }
+    const craftOptions = { includeVendors, qualityOverrides, plan }
+    const add = (node: ManualNode) => {
+      const buy = priceBuy(pricingSource, node.itemId, node.hq, node.requiredQuantity, {
+        includeVendors,
+      })
+      const craft = node.craftable
+        ? priceCraft(
+            pricingSource,
+            node.itemId,
+            node.hq,
+            node.requiredQuantity,
+            craftOptions,
+          )
+        : null
+      map.set(node, { buy, craft })
+    }
     for (const node of tree) {
-      map.set(node, quickCosts(pricingSource, node, qualityOverrides, buyContext))
+      add(node)
       for (const child of node.children) {
-        map.set(child, quickCosts(pricingSource, child, qualityOverrides, buyContext))
+        add(child)
       }
     }
     return map
-  }, [pricingSource, buyContext, tree, qualityOverrides])
+  }, [pricingSource, tree, includeVendors, qualityOverrides, plan])
 
   const icons = useItemIcons(
     tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)]),
@@ -343,49 +238,17 @@ export function ManualPanel() {
     return null
   }
 
-  const comparisons =
-    comparisonState.signature === null ||
-    comparisonState.signature === comparisonSignature
-      ? comparisonState.map
-      : {}
-
-  const runCompare = async (node: ManualNode) => {
-    const key = nodeKey(node)
-    if (pendingKey !== null || manualComparing || calculating) {
-      return
-    }
-    const signature = comparisonSignature
-    setPendingKey(key)
-    try {
-      const result = await compareManual(node.itemId, node.hq)
-      // Always keep the fresh result for its own signature: a different
-      // signature replaces the map, so old numbers never survive a switch.
-      // Results for inputs that changed mid-solve stay hidden by the
-      // render-time signature filter.
-      setComparisonState((current) => storeComparison(current, signature, key, result))
-    } finally {
-      setPendingKey(null)
-    }
-  }
-
   const reset = () => {
     for (const node of tree) {
       setLock(node.itemId, 'AUTO')
     }
     clearManualChoices()
-    setComparisonState({ signature: comparisonSignature, map: {} })
   }
 
-  const costFor = (node: ManualNode): CostLineProps =>
-    costs.get(node) ?? {
-      buy: null,
-      craft: null,
-      cheaper: null,
-      craftable: node.craftable,
-      buyUnit: null,
-      buyWorlds: [],
-      buyOutsideWorlds: false,
-    }
+  const fallbackPrices = (node: ManualNode): NodePrices => ({
+    buy: { needed: node.requiredQuantity, optimal: null, unit: null },
+    craft: null,
+  })
 
   // Non-craftable nodes are announced by the row badge instead; only the
   // HQ-specific warning needs a note of its own.
@@ -393,9 +256,6 @@ export function ManualPanel() {
     node.craftUnavailableBecauseHq ? (
       <p className={styles.note}>{t('manual.hqCraftUnavailable')}</p>
     ) : null
-
-  const comparisonFor = (node: ManualNode) => comparisons[nodeKey(node)]
-  const isBusy = (node: ManualNode) => pendingKey === nodeKey(node)
 
   return (
     <section className={`card ${styles.panel}`} aria-labelledby="manual-title">
@@ -410,7 +270,7 @@ export function ManualPanel() {
           type="button"
           className={`btn ${styles.reset}`}
           onClick={reset}
-          disabled={manualComparing || calculating}
+          disabled={calculating}
         >
           {t('manual.reset')}
         </button>
@@ -419,7 +279,7 @@ export function ManualPanel() {
       <ul className={styles.list}>
         {tree.map((node) => {
           const icon = icons.get(node.itemId)
-          const nodeCosts = costFor(node)
+          const nodePrices = prices.get(node) ?? fallbackPrices(node)
           return (
             <li key={nodeKey(node)} className={styles.target}>
               <div className={styles.row}>
@@ -449,16 +309,16 @@ export function ManualPanel() {
 
               {notice(node)}
 
-              {node.craftable ? (
-                <NodeActions
-                  comparison={comparisonFor(node)}
-                  busy={isBusy(node)}
-                  disabled={manualComparing || pendingKey !== null || calculating}
-                  onCompare={() => void runCompare(node)}
-                />
-              ) : null}
-
-              <CostLine {...nodeCosts} />
+              <CostSummary
+                buy={nodePrices.buy}
+                craft={nodePrices.craft}
+                craftable={node.craftable}
+              />
+              <PriceDetails
+                buy={nodePrices.buy}
+                craft={nodePrices.craft}
+                craftable={node.craftable}
+              />
 
               {node.children.length > 0 ? (
                 <details className={styles.subcrafts}>
@@ -468,7 +328,7 @@ export function ManualPanel() {
                   <ul className={styles.children}>
                     {node.children.map((child, index) => {
                       const childIcon = icons.get(child.itemId)
-                      const childCosts = costFor(child)
+                      const childPrices = prices.get(child) ?? fallbackPrices(child)
                       return (
                         <li key={`${nodeKey(child)}-${index}`} className={styles.child}>
                           <div className={styles.row}>
@@ -498,16 +358,16 @@ export function ManualPanel() {
 
                           {notice(child)}
 
-                          <CostLine {...childCosts} />
-
-                          {child.craftable ? (
-                            <NodeActions
-                              comparison={comparisonFor(child)}
-                              busy={isBusy(child)}
-                              disabled={manualComparing || pendingKey !== null || calculating}
-                              onCompare={() => void runCompare(child)}
-                            />
-                          ) : null}
+                          <CostSummary
+                            buy={childPrices.buy}
+                            craft={childPrices.craft}
+                            craftable={child.craftable}
+                          />
+                          <PriceDetails
+                            buy={childPrices.buy}
+                            craft={childPrices.craft}
+                            craftable={child.craftable}
+                          />
                         </li>
                       )
                     })}
