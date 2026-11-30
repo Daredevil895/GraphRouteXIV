@@ -69,7 +69,7 @@ describe('round-3 limits', () => {
       {
         maxTargets: 10,
         maxRecipeItems: 100,
-        maxMoves: 20,
+        maxMoves: 30,
         maxLotsPerSku: 12,
         maxRunsPerRecipe: 500,
         maxVendorQuantity: 50,
@@ -103,7 +103,7 @@ describe('round-3 limits', () => {
       {
         maxTargets: 10,
         maxRecipeItems: 100,
-        maxMoves: 20,
+        maxMoves: 30,
         maxRunsPerRecipe: 7,
         maxVendorQuantity: 11,
       },
@@ -135,7 +135,7 @@ describe('round-3 limits', () => {
       resolveLimits({
         maxTargets: 10,
         maxRecipeItems: 100,
-        maxMoves: 20,
+        maxMoves: 30,
         maxLotsPerSku: 2,
       }),
     )

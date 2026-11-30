@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { RefreshIcon } from '../../components/Icons'
 import { getHomeWorldGroups } from '../../lib/worlds'
-import { usePlannerStore, type UiCraftStrategy } from '../../store/planner'
+import { usePlannerStore, FALLBACK_MAX_MOVES, type UiCraftStrategy } from '../../store/planner'
 import styles from './SettingsPanel.module.css'
 
 const STRATEGY_OPTIONS: ReadonlyArray<{
@@ -72,7 +72,7 @@ export function SettingsPanel() {
       setSlow(false)
     }
   }, [busy])
-  const maxMovesLimit = meta?.limits?.maxMoves ?? 20
+  const maxMovesLimit = meta?.limits?.maxMoves ?? FALLBACK_MAX_MOVES
 
   const progressLabel = solverProgress
     ? solverProgress.phase === 'loading'

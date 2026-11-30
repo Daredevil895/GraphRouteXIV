@@ -31,7 +31,7 @@ import { resolveLimits } from '../solver/limits'
 import type { SolveProgress } from '../solver/solve'
 
 export const FALLBACK_MAX_TARGETS = 40
-export const FALLBACK_MAX_MOVES = 20
+export const FALLBACK_MAX_MOVES = 30
 export const DEFAULT_HOME_WORLD_ID = 39
 
 export type LockMode = 'AUTO' | ApiLockMode

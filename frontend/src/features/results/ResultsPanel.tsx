@@ -7,7 +7,7 @@ import { describeError } from '../../lib/errorMessage'
 import { formatDateTime, formatDateTimeSeconds } from '../../lib/format'
 import { getHomeWorlds } from '../../lib/worlds'
 import { FALLBACK_MAX_RUNS_PER_RECIPE } from '../../solver/limits'
-import { usePlannerStore, type AppError } from '../../store/planner'
+import { usePlannerStore, FALLBACK_MAX_MOVES, type AppError } from '../../store/planner'
 import { HqMaterialsPanel } from './HqMaterialsPanel'
 import { ManualPanel } from './ManualPanel'
 import { ParetoList } from './ParetoList'
@@ -107,7 +107,7 @@ export function ResultsPanel() {
   const homeWorldName =
     getHomeWorlds(meta).find((world) => world.id === homeWorldId)?.name ?? null
   const computedAtIso = computedAt ? new Date(computedAt).toISOString() : null
-  const maxMovesLimit = meta?.limits?.maxMoves ?? 20
+  const maxMovesLimit = meta?.limits?.maxMoves ?? FALLBACK_MAX_MOVES
   const maxRunsPerRecipe =
     meta?.limits?.maxRunsPerRecipe ?? FALLBACK_MAX_RUNS_PER_RECIPE
   const allWarnings = warnings

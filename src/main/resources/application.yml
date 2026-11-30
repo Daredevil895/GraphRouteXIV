@@ -71,7 +71,7 @@ app:
     model-queue-timeout-millis: 10000
     max-targets: 40
     max-recipe-items: 250
-    max-moves-limit: 20
+    max-moves-limit: 30
   rate-limit:
     enabled: true
     requests-per-minute: 120

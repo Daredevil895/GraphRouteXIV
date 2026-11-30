@@ -12,6 +12,7 @@ import {
   buildPlanRequest,
   buildPricingRequest,
   DEFAULT_HOME_WORLD_ID,
+  FALLBACK_MAX_MOVES,
   FALLBACK_MAX_TARGETS,
   usePlannerStore,
   type Target,
@@ -51,7 +52,7 @@ const meta: MetaResponse = {
   limits: {
     maxTargets: 2,
     maxRecipeItems: 250,
-    maxMoves: 20,
+    maxMoves: 30,
     maxLotsPerSku: 60,
     maxRunsPerRecipe: 999,
     maxVendorQuantity: 999,
@@ -182,6 +183,19 @@ describe('planner store targets', () => {
     }
 
     expect(usePlannerStore.getState().targets).toHaveLength(FALLBACK_MAX_TARGETS)
+  })
+
+  it('clamps max moves to 30 instead of 20', () => {
+    expect(FALLBACK_MAX_MOVES).toBe(30)
+
+    usePlannerStore.getState().setMaxMoves(31)
+    expect(usePlannerStore.getState().maxMoves).toBe(30)
+    usePlannerStore.getState().setMaxMoves(30)
+    expect(usePlannerStore.getState().maxMoves).toBe(30)
+
+    usePlannerStore.setState({ meta })
+    usePlannerStore.getState().setMaxMoves(31)
+    expect(usePlannerStore.getState().maxMoves).toBe(30)
   })
 
   it('uses the meta target limit', () => {

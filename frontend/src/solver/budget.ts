@@ -6,7 +6,7 @@ export const MAX_SOLVE_BUDGET_MS = 60_000
 
 /**
  * Overall solve budget: `min(60 s, max(12 s, (maxMoves + 1) * 0.5 s + 4 s))`.
- * Keeps the last (cheapest) K value reachable for `maxMoves = 20`;
+ * Keeps the last (cheapest) K value reachable for the current 30-move cap;
  * anything past ~112 moves is capped so a solve cannot hang the tab.
  */
 export function defaultBudgetMs(maxMoves: number): number {

@@ -248,7 +248,7 @@ export async function solvePareto(
   model: PlanModelResponse,
   options: SolveOptions = {},
 ): Promise<SolveOutcome> {
-  const maxMoves = Math.max(0, Math.min(20, options.maxMoves ?? model.maxMoves ?? 8))
+  const maxMoves = Math.max(0, Math.min(30, options.maxMoves ?? model.maxMoves ?? 8))
   const timeLimitSec = options.timeLimitSec ?? DEFAULT_TIME_LIMIT_SEC
   const budgetMs = options.budgetMs ?? defaultBudgetMs(maxMoves)
   const total = maxMoves + 1
