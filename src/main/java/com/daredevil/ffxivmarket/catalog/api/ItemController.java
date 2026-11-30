@@ -31,6 +31,9 @@ public class ItemController {
         if (query.length() < 2) {
             throw new BadRequestException("Query parameter 'q' must contain at least 2 characters");
         }
+        if (query.length() > 128) {
+            throw new BadRequestException("Query parameter 'q' must contain at most 128 characters");
+        }
         if (limit < 1 || limit > 100) {
             throw new BadRequestException("limit must be between 1 and 100");
         }

@@ -37,6 +37,10 @@ public class RawDataDownloader {
     }
 
     public void ensureAll() throws IOException, InterruptedException {
+        ensureAll(false);
+    }
+
+    public void ensureAll(boolean refresh) throws IOException, InterruptedException {
         Map<String, String> files = new LinkedHashMap<>();
         files.put("Item.csv", properties.dataminingBaseUrl() + "/Item.csv");
         files.put("Recipe.csv", properties.dataminingBaseUrl() + "/Recipe.csv");
@@ -53,7 +57,7 @@ public class RawDataDownloader {
 
         Files.createDirectories(properties.rawDir());
         for (Map.Entry<String, String> entry : files.entrySet()) {
-            ensure(entry.getKey(), entry.getValue());
+            ensure(entry.getKey(), entry.getValue(), refresh);
         }
     }
 
@@ -61,9 +65,9 @@ public class RawDataDownloader {
         return properties.rawDir().resolve(name);
     }
 
-    private void ensure(String name, String url) throws IOException, InterruptedException {
+    private void ensure(String name, String url, boolean refresh) throws IOException, InterruptedException {
         Path target = path(name);
-        if (Files.exists(target) && Files.size(target) > 1024) {
+        if (!refresh && Files.exists(target) && Files.size(target) > 1024) {
             log.info("using cached {}", target);
             return;
         }

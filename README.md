@@ -81,7 +81,8 @@ mvn spring-boot:run -Dspring-boot.run.profiles=import
 ```
 
 The import runs without starting the web server and exits when finished.
-Re-running it updates the catalogue.
+Re-running it re-downloads the raw game data and updates the catalogue. If the
+parsed data looks incomplete it aborts before touching the existing catalogue.
 
 ### 4. Download item icons (recommended)
 

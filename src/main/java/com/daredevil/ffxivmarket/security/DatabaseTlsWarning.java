@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Emits a single warning at startup when the application connects to a
- * non-loopback PostgreSQL host without TLS verification. Never fails startup.
+ * non-loopback PostgreSQL host without TLS verification. Startup only fails
+ * when {@code app.security.db-tls-enforce} is true.
  */
 @Component
 public class DatabaseTlsWarning implements ApplicationRunner {
@@ -23,21 +24,33 @@ public class DatabaseTlsWarning implements ApplicationRunner {
 
     private final Environment environment;
     private final boolean enabled;
+    private final boolean enforce;
 
     public DatabaseTlsWarning(Environment environment,
-                              @Value("${app.security.db-tls-warning:true}") boolean enabled) {
+                              @Value("${app.security.db-tls-warning:true}") boolean enabled,
+                              @Value("${app.security.db-tls-enforce:false}") boolean enforce) {
         this.environment = environment;
         this.enabled = enabled;
+        this.enforce = enforce;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        Optional<String> warning;
         try {
-            check().ifPresent(log::warn);
+            warning = check();
         } catch (RuntimeException ex) {
-            // Never break startup because of a diagnostic check.
+            // Never break startup because of a diagnostic check that could not run.
             log.debug("Could not evaluate PostgreSQL TLS settings: {}", ex.toString());
+            return;
         }
+        if (warning.isEmpty()) {
+            return;
+        }
+        if (enforce) {
+            throw new IllegalStateException(warning.get());
+        }
+        log.warn(warning.get());
     }
 
     /**

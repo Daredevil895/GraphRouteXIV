@@ -15,3 +15,7 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+app:
+  security:
+    db-tls-enforce: true

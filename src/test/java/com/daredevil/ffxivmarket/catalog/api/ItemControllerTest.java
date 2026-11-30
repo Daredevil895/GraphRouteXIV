@@ -52,6 +52,14 @@ class ItemControllerTest {
     }
 
     @Test
+    void longQueryIsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/items").param("q", "a".repeat(129)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("bad_request"))
+                .andExpect(jsonPath("$.detail").value("Query parameter 'q' must contain at most 128 characters"));
+    }
+
+    @Test
     void limitBelowRangeIsBadRequest() throws Exception {
         mockMvc.perform(get("/api/v1/items").param("q", "walnut").param("limit", "0"))
                 .andExpect(status().isBadRequest())

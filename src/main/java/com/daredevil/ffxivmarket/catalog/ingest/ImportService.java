@@ -27,6 +27,10 @@ public class ImportService {
 
     private static final Logger log = LoggerFactory.getLogger(ImportService.class);
 
+    static final int MIN_ITEMS = 10_000;
+    static final int MIN_RECIPES = 1_000;
+    static final int MIN_MARKETABLE = 1_000;
+
     private final DataProperties properties;
     private final RawDataDownloader downloader;
     private final CsvCatalogParser csv;
@@ -53,7 +57,7 @@ public class ImportService {
 
     public ImportSummary run() throws Exception {
         Instant startedAt = Instant.now();
-        downloader.ensureAll();
+        downloader.ensureAll(true);
 
         log.info("parsing reference data");
         Set<Integer> marketable = readMarketable(downloader.path("marketable.json"));
@@ -70,6 +74,7 @@ public class ImportService {
         List<Parsed.Recipe> recipes = csv.parseRecipes(reader("Recipe.csv"), levelsTable, craftTypes, itemIds);
 
         log.info("parsed items={}, recipes={}, marketable={}", items.size(), recipes.size(), marketable.size());
+        validateCounts(items.size(), recipes.size(), marketable.size());
 
         JsonNode shops = mapper.readTree(downloader.path("shops.json").toFile());
         List<Parsed.VendorOffer> vendorOffers = shopParser.gilOffers(shops, npcs).stream()
@@ -104,6 +109,15 @@ public class ImportService {
                 durationMillis);
         log.info("import summary: {}", summary);
         return summary;
+    }
+
+    static void validateCounts(int items, int recipes, int marketable) {
+        if (items < MIN_ITEMS || recipes < MIN_RECIPES || marketable < MIN_MARKETABLE) {
+            throw new IllegalStateException(
+                    "refusing to replace catalogue with suspiciously small parsed data: items=" + items
+                            + " (min " + MIN_ITEMS + "), recipes=" + recipes + " (min " + MIN_RECIPES
+                            + "), marketable=" + marketable + " (min " + MIN_MARKETABLE + ")");
+        }
     }
 
     private static Map<Integer, Parsed.Npc> buildNpcs(

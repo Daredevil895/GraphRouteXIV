@@ -1,7 +1,11 @@
 package com.daredevil.ffxivmarket.common;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.core.Ordered;
@@ -20,8 +24,9 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * SEC-01: per-IP token bucket for the expensive endpoints. The default client IP is
- * {@code remoteAddr}; {@code X-Forwarded-For} is only consulted when a trusted reverse proxy
- * is explicitly enabled, and even then only the first syntactically valid address is used.
+ * {@code remoteAddr}; {@code X-Forwarded-For} is only consulted when it is enabled and the
+ * direct peer is a configured trusted proxy, and even then only the first syntactically valid
+ * address is used.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 5)
@@ -29,6 +34,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final String PLANS_MODEL_PATH = "/api/v1/plans/model";
     private static final String PRICES_PATH = "/api/v1/prices";
+    private static final String ITEMS_PATH = "/api/v1/items";
+    private static final long MAX_BUCKETS = 10_000;
 
     private final RateLimitProperties properties;
     private final Cache<String, TokenBucket> buckets;
@@ -41,6 +48,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.refillPerSecond = Math.max(0.001, properties.requestsPerMinute() / 60.0);
         this.buckets = Caffeine.newBuilder()
                 .expireAfterAccess(Duration.ofMinutes(Math.max(1, properties.cleanupMinutes())))
+                .maximumSize(MAX_BUCKETS)
                 .build();
     }
 
@@ -52,7 +60,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        String clientIp = clientIp(request, properties.trustForwarded());
+        String clientIp = clientIp(request, properties.trustForwarded(), properties.trustedProxies());
         TokenBucket bucket = buckets.get(clientIp, key -> new TokenBucket(capacity, refillPerSecond));
         long retryAfterSeconds = bucket.tryConsume();
         if (retryAfterSeconds > 0) {
@@ -74,11 +82,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if ("POST".equals(method)) {
             return PLANS_MODEL_PATH.equals(path);
         }
-        return "GET".equals(method) && PRICES_PATH.equals(path);
+        if (!"GET".equals(method)) {
+            return false;
+        }
+        return PRICES_PATH.equals(path)
+                || ITEMS_PATH.equals(path)
+                || path.startsWith(ITEMS_PATH + "/");
     }
 
-    static String clientIp(HttpServletRequest request, boolean trustForwarded) {
-        if (trustForwarded) {
+    static String clientIp(HttpServletRequest request, boolean trustForwarded, List<String> trustedProxies) {
+        String remote = request.getRemoteAddr();
+        String remoteAddr = remote == null || remote.isBlank() ? "unknown" : remote.trim();
+        if (trustForwarded && isTrustedProxy(remoteAddr, trustedProxies)) {
             String forwarded = request.getHeader("X-Forwarded-For");
             if (forwarded != null) {
                 for (String part : forwarded.split(",")) {
@@ -89,8 +104,105 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 }
             }
         }
-        String remote = request.getRemoteAddr();
-        return remote == null || remote.isBlank() ? "unknown" : remote.trim();
+        return remoteAddr;
+    }
+
+    /**
+     * SEC-01: XFF is only trusted when the direct peer matches an exact address or CIDR in the
+     * configured list. An empty list trusts no one.
+     */
+    static boolean isTrustedProxy(String remoteAddr, List<String> trustedProxies) {
+        if (remoteAddr == null || remoteAddr.isBlank() || trustedProxies == null) {
+            return false;
+        }
+        String remote = normalizeHost(remoteAddr);
+        for (String entry : trustedProxies) {
+            if (entry == null || entry.isBlank()) {
+                continue;
+            }
+            String rule = entry.trim();
+            int slash = rule.indexOf('/');
+            if (slash < 0) {
+                byte[] remoteBytes = parseAddress(remote);
+                if (remoteBytes != null && Arrays.equals(remoteBytes, parseAddress(rule))) {
+                    return true;
+                }
+                continue;
+            }
+            int prefixBits;
+            try {
+                prefixBits = Integer.parseInt(rule.substring(slash + 1));
+            } catch (NumberFormatException exception) {
+                continue;
+            }
+            if (cidrMatches(remote, rule.substring(0, slash), prefixBits)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean cidrMatches(String remote, String network, int prefixBits) {
+        byte[] remoteBytes = parseAddress(remote);
+        byte[] networkBytes = parseAddress(network);
+        if (remoteBytes == null || networkBytes == null || remoteBytes.length != networkBytes.length) {
+            return false;
+        }
+        if (prefixBits < 0 || prefixBits > remoteBytes.length * 8) {
+            return false;
+        }
+        int fullBytes = prefixBits / 8;
+        for (int index = 0; index < fullBytes; index++) {
+            if (remoteBytes[index] != networkBytes[index]) {
+                return false;
+            }
+        }
+        int remainderBits = prefixBits % 8;
+        if (remainderBits == 0) {
+            return true;
+        }
+        int mask = (0xFF << (8 - remainderBits)) & 0xFF;
+        return (remoteBytes[fullBytes] & mask) == (networkBytes[fullBytes] & mask);
+    }
+
+    private static String normalizeHost(String value) {
+        String host = value.trim();
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        return host;
+    }
+
+    /** Parses a numeric IPv4/IPv6 literal to bytes without a DNS lookup; null when invalid. */
+    private static byte[] parseAddress(String value) {
+        String host = normalizeHost(value);
+        if (host.indexOf(':') >= 0) {
+            if (!host.matches("[0-9a-fA-F:.]+")) {
+                return null;
+            }
+            try {
+                return InetAddress.getByName(host).getAddress();
+            } catch (UnknownHostException exception) {
+                return null;
+            }
+        }
+        String[] parts = host.split("\\.", -1);
+        if (parts.length != 4) {
+            return null;
+        }
+        byte[] bytes = new byte[4];
+        for (int index = 0; index < 4; index++) {
+            String part = parts[index];
+            if (part.isEmpty() || part.length() > 3 || !part.chars().allMatch(Character::isDigit)) {
+                return null;
+            }
+            int octet = Integer.parseInt(part);
+            if (octet > 255) {
+                return null;
+            }
+            bytes[index] = (byte) octet;
+        }
+        return bytes;
     }
 
     static boolean isIpLiteral(String value) {

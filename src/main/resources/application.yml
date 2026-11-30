@@ -14,6 +14,7 @@ spring:
     enabled: true
     locations: classpath:db/migration
     validate-on-migrate: true
+    out-of-order: true
   jpa:
     open-in-view: false
     hibernate:
@@ -77,6 +78,7 @@ app:
     burst: 60
     cleanup-minutes: 10
     trust-forwarded: false
+    trusted-proxies: ""
   http:
     max-body-bytes: 262144
   cors:
