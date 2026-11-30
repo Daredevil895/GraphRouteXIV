@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import com.daredevil.ffxivmarket.common.ApiMetrics;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -19,11 +21,14 @@ public class UniversalisClient implements MarketDataProvider {
 
     private final RestClient restClient;
     private final ObjectMapper mapper;
+    private final ApiMetrics metrics;
 
     public UniversalisClient(@Qualifier("universalisRestClient") RestClient restClient,
-                             ObjectMapper mapper) {
+                             ObjectMapper mapper,
+                             ApiMetrics metrics) {
         this.restClient = restClient;
         this.mapper = mapper;
+        this.metrics = metrics;
     }
 
     @Override
@@ -42,6 +47,7 @@ public class UniversalisClient implements MarketDataProvider {
         try {
             return parse(mapper.readTree(body));
         } catch (Exception exception) {
+            metrics.universalisError(region, "parse");
             throw new MarketDataException("Failed to parse Universalis response for " + region, exception);
         }
     }
@@ -63,6 +69,7 @@ public class UniversalisClient implements MarketDataProvider {
                 }
             }
         }
+        metrics.universalisError(region, "request");
         throw new MarketDataException("Universalis request failed for " + region, last);
     }
 

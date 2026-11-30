@@ -55,6 +55,12 @@ public class MarketService {
                 .recordStats()
                 .build();
         CaffeineCacheMetrics.monitor(meterRegistry, cache, "market.prices");
+        io.micrometer.core.instrument.Gauge.builder("market.prices.weight", cache,
+                        c -> c.policy().eviction()
+                                .map(eviction -> eviction.weightedSize().orElse(0L))
+                                .orElse(0L))
+                .description("Listings held in the price cache (evicts near cache-max-weight)")
+                .register(meterRegistry);
         this.fetchTimer = Timer.builder("market.fetch")
                 .description("Time spent fetching Universalis data")
                 .register(meterRegistry);

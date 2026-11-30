@@ -11,6 +11,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import com.daredevil.ffxivmarket.config.RateLimitProperties;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+
 class RateLimitFilterTest {
 
     private static RateLimitProperties properties(boolean trustForwarded, int burst) {
@@ -43,6 +45,24 @@ class RateLimitFilterTest {
         assertThat(limited.getHeader("Retry-After")).isNotNull();
         assertThat(Long.parseLong(limited.getHeader("Retry-After"))).isGreaterThanOrEqualTo(1);
         assertThat(limited.getContentAsString()).contains("\"code\":\"rate_limited\"");
+    }
+
+    @Test
+    void rateLimitedResponseIncrementsTheErrorMetric() throws Exception {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        RateLimitFilter filter = new RateLimitFilter(properties(false, 1), new ApiMetrics(registry));
+
+        filter.doFilter(post("/api/v1/plans/model", "10.0.0.1"), new MockHttpServletResponse(),
+                (request, servletResponse) -> {
+                });
+        MockHttpServletResponse limited = new MockHttpServletResponse();
+        filter.doFilter(post("/api/v1/plans/model", "10.0.0.1"), limited,
+                (request, servletResponse) -> {
+                });
+
+        assertThat(limited.getStatus()).isEqualTo(429);
+        assertThat(registry.get("api.errors").tag("type", "rate_limited").counter().count())
+                .isEqualTo(1.0);
     }
 
     @Test

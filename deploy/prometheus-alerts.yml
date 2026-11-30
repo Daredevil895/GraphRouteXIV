@@ -1,0 +1,65 @@
+# Prometheus rules for the ffxiv-market backend.
+# Scrape /actuator/prometheus on the loopback management port (127.0.0.1:8081);
+# these rules are operator-side and ship no endpoint of their own.
+groups:
+  - name: ffxiv-market
+    rules:
+      # 429s: client IPs hit the token bucket. A steady increase means a real spike or a broken client.
+      - alert: ApiRateLimitedSpike
+        expr: increase(api_errors_total{type="rate_limited"}[5m]) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rate limiter is rejecting clients"
+          description: "{{ $value | printf \"%.0f\" }} 429 responses in 5m on {{ $labels.instance }}."
+
+      # 503: the planner semaphore timed out (plan model queue full).
+      - alert: PlannerBusy
+        expr: increase(api_errors_total{type="planner_busy"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Planner is returning 503"
+          description: "Plan model requests are being rejected as busy on {{ $labels.instance }}."
+
+      # 502: Universalis data was unavailable and the API answered market_data_unavailable.
+      - alert: MarketDataUnavailable
+        expr: increase(api_errors_total{type="market_data_unavailable"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Market data (Universalis) is unavailable"
+          description: "{{ $value | printf \"%.0f\" }} 502 responses in 5m on {{ $labels.instance }}."
+
+      # Upstream errors split by region and operation: request = HTTP/transport, parse = bad payload.
+      - alert: UniversalisErrors
+        expr: increase(universalis_errors_total[10m]) > 5
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Universalis {{ $labels.operation }} errors for {{ $labels.region }}"
+          description: "{{ $value | printf \"%.0f\" }} upstream errors in 10m on {{ $labels.instance }}."
+
+      # Heap pressure; JVM reports -1 for max when unbounded, so guard with > 0.
+      - alert: HighHeapUsage
+        expr: sum(jvm_memory_used_bytes{area="heap"}) by (instance) / sum(jvm_memory_max_bytes{area="heap"}) by (instance) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM heap above 85%"
+          description: "Heap usage is {{ $value | humanizePercentage }} on {{ $labels.instance }}."
+
+      # Price cache weight approaches app.market.cache-max-weight (50000); evictions are near.
+      - alert: PriceCacheNearCap
+        expr: market_prices_weight > 45000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Price cache is near its weight cap"
+          description: "market.prices weight is {{ $value | printf \"%.0f\" }} (cap 50000) on {{ $labels.instance }}."

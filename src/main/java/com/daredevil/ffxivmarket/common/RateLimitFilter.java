@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -16,6 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import com.daredevil.ffxivmarket.config.RateLimitProperties;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+
+import io.micrometer.core.instrument.Metrics;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -38,12 +41,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final long MAX_BUCKETS = 10_000;
 
     private final RateLimitProperties properties;
+    private final ApiMetrics metrics;
     private final Cache<String, TokenBucket> buckets;
     private final double refillPerSecond;
     private final int capacity;
 
     public RateLimitFilter(RateLimitProperties properties) {
+        this(properties, new ApiMetrics(Metrics.globalRegistry));
+    }
+
+    @Autowired
+    public RateLimitFilter(RateLimitProperties properties, ApiMetrics metrics) {
         this.properties = properties;
+        this.metrics = metrics;
         this.capacity = Math.max(1, properties.burst());
         this.refillPerSecond = Math.max(0.001, properties.requestsPerMinute() / 60.0);
         this.buckets = Caffeine.newBuilder()
@@ -64,6 +74,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         TokenBucket bucket = buckets.get(clientIp, key -> new TokenBucket(capacity, refillPerSecond));
         long retryAfterSeconds = bucket.tryConsume();
         if (retryAfterSeconds > 0) {
+            metrics.rateLimited();
             response.setStatus(429);
             response.setContentType("application/problem+json");
             response.setCharacterEncoding("UTF-8");

@@ -1,5 +1,6 @@
 package com.daredevil.ffxivmarket.common;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,9 +13,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+import com.daredevil.ffxivmarket.market.MarketDataException;
 import com.daredevil.ffxivmarket.plan.PlanService;
 import com.daredevil.ffxivmarket.plan.api.PlanController;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 class ApiExceptionHandlerTest {
 
@@ -89,11 +95,41 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void busyAndMarketDataErrorsIncrementTheirCounters() throws Exception {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new FailingController())
+                .setControllerAdvice(new ApiExceptionHandler(new ApiMetrics(registry)))
+                .build();
+
+        mvc.perform(get("/test/planner-busy")).andExpect(status().isServiceUnavailable());
+        mvc.perform(get("/test/market-data")).andExpect(status().isBadGateway());
+
+        assertThat(registry.get("api.errors").tag("type", "planner_busy").counter().count())
+                .isEqualTo(1.0);
+        assertThat(registry.get("api.errors").tag("type", "market_data_unavailable").counter().count())
+                .isEqualTo(1.0);
+    }
+
+    @Test
     void unsupportedMethodIsProblemJson() throws Exception {
         mockMvc.perform(get("/api/v1/plans/model"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("method_not_allowed"))
                 .andExpect(jsonPath("$.detail").isNotEmpty());
+    }
+
+    @RestController
+    static class FailingController {
+
+        @GetMapping("/test/planner-busy")
+        void plannerBusy() {
+            throw new PlanBusyException("busy");
+        }
+
+        @GetMapping("/test/market-data")
+        void marketData() {
+            throw new MarketDataException("upstream down", null);
+        }
     }
 }

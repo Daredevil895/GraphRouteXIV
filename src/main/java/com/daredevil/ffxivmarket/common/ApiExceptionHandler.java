@@ -1,5 +1,6 @@
 package com.daredevil.ffxivmarket.common;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -13,8 +14,21 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import com.daredevil.ffxivmarket.market.MarketDataException;
 import com.daredevil.ffxivmarket.plan.ItemsUnavailableException;
 
+import io.micrometer.core.instrument.Metrics;
+
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private final ApiMetrics metrics;
+
+    public ApiExceptionHandler() {
+        this(new ApiMetrics(Metrics.globalRegistry));
+    }
+
+    @Autowired
+    public ApiExceptionHandler(ApiMetrics metrics) {
+        this.metrics = metrics;
+    }
 
     @ExceptionHandler(NotFoundException.class)
     public ProblemDetail notFound(NotFoundException exception) {
@@ -67,6 +81,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(PlanBusyException.class)
     public ResponseEntity<ProblemDetail> planBusy(PlanBusyException exception) {
+        metrics.plannerBusy();
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 exception.getMessage());
@@ -91,6 +106,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(MarketDataException.class)
     public ProblemDetail marketData(MarketDataException exception) {
+        metrics.marketDataUnavailable();
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.BAD_GATEWAY,
                 exception.getMessage());

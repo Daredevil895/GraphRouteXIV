@@ -18,7 +18,7 @@ class ProdProfileConfigTest {
         assertThat(properties.getProperty("management.server.address")).isEqualTo("127.0.0.1");
         assertThat(properties.getProperty("management.server.port")).isEqualTo(8081);
         assertThat(properties.getProperty("management.endpoints.web.exposure.include"))
-                .isEqualTo("health,info");
+                .isEqualTo("health,info,metrics,prometheus");
         assertThat(properties.getProperty("springdoc.api-docs.enabled")).isEqualTo(false);
         assertThat(properties.getProperty("springdoc.swagger-ui.enabled")).isEqualTo(false);
     }
