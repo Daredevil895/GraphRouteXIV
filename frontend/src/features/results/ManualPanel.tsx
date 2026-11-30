@@ -77,7 +77,7 @@ function NodeActions({ comparison, busy, disabled, onCompare }: NodeActionsProps
         {t('manual.whatIf')}
       </button>
       {comparison ? (
-        <span className={styles.exact}>
+        <span className={styles.exact} title={t('manual.exactHint')}>
           <span>
             {t('manual.exactBuy')}: <strong>{gil(comparison.buy)}</strong>
           </span>
@@ -220,6 +220,26 @@ export function ManualPanel() {
   const clearManualChoices = usePlannerStore((store) => store.clearManualChoices)
   const compareManual = usePlannerStore((store) => store.compareManual)
   const manualComparing = usePlannerStore((store) => store.manualComparing)
+  const status = usePlannerStore((store) => store.status)
+  const isRefreshing = usePlannerStore((store) => store.isRefreshing)
+  const solverProgress = usePlannerStore((store) => store.solverProgress)
+
+  // What-if compares run through waitForIdleSolver, which would cancel an
+  // active main plan solve; block them until the solve is idle.
+  const calculating = status === 'loading' || isRefreshing || solverProgress !== null
+
+  // Icons the solver already knows: avoids one refetch per item per row.
+  const knownIcons = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const source of [model, pricingModel]) {
+      for (const item of source?.items ?? []) {
+        if (item.iconUrl) {
+          map.set(item.itemId, item.iconUrl)
+        }
+      }
+    }
+    return map
+  }, [model, pricingModel])
 
   const [comparisonState, setComparisonState] = useState<ManualComparisonState>({
     signature: null,
@@ -316,6 +336,7 @@ export function ManualPanel() {
 
   const icons = useItemIcons(
     tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)]),
+    knownIcons,
   )
 
   if (craftStrategy !== 'MANUAL' || !pricingSource || !plan) {
@@ -330,7 +351,7 @@ export function ManualPanel() {
 
   const runCompare = async (node: ManualNode) => {
     const key = nodeKey(node)
-    if (pendingKey !== null || manualComparing) {
+    if (pendingKey !== null || manualComparing || calculating) {
       return
     }
     const signature = comparisonSignature
@@ -389,7 +410,7 @@ export function ManualPanel() {
           type="button"
           className={`btn ${styles.reset}`}
           onClick={reset}
-          disabled={manualComparing}
+          disabled={manualComparing || calculating}
         >
           {t('manual.reset')}
         </button>
@@ -432,7 +453,7 @@ export function ManualPanel() {
                 <NodeActions
                   comparison={comparisonFor(node)}
                   busy={isBusy(node)}
-                  disabled={manualComparing || pendingKey !== null}
+                  disabled={manualComparing || pendingKey !== null || calculating}
                   onCompare={() => void runCompare(node)}
                 />
               ) : null}
@@ -483,7 +504,7 @@ export function ManualPanel() {
                             <NodeActions
                               comparison={comparisonFor(child)}
                               busy={isBusy(child)}
-                              disabled={manualComparing || pendingKey !== null}
+                              disabled={manualComparing || pendingKey !== null || calculating}
                               onCompare={() => void runCompare(child)}
                             />
                           ) : null}

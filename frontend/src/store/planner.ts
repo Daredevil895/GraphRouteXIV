@@ -91,7 +91,7 @@ interface CachedResult {
   plans: PlanOption[]
   warnings: string[]
   strategy: UiCraftStrategy
-  qualityOverrides: Record<number, Quality>
+  solverTruncated: boolean
 }
 
 interface PlannerState {
@@ -130,7 +130,8 @@ interface PlannerState {
   warnings: string[]
   selectedPlan: number
   resultStrategy: UiCraftStrategy | null
-  resultQualityOverrides: Record<number, Quality>
+  /** The last solve hit its time limit, so the plans are not exhaustive. */
+  solverTruncated: boolean
   itemsUnavailable: ItemsUnavailableState | null
 
   loadMeta: () => Promise<void>
@@ -484,7 +485,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
   warnings: [],
   selectedPlan: 0,
   resultStrategy: null,
-  resultQualityOverrides: {},
+  solverTruncated: false,
   itemsUnavailable: null,
 
   loadMeta: async () => {
@@ -565,7 +566,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         isRefreshing: false,
         solverProgress: null,
         resultStrategy: null,
-        resultQualityOverrides: {},
+        solverTruncated: false,
         itemsUnavailable: null,
         materialOptions: [],
         qualityOverrides: {},
@@ -964,7 +965,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
           stale: true,
           error: null,
           resultStrategy: uiStrategy,
-          resultQualityOverrides: cachedResult.qualityOverrides,
+          solverTruncated: cachedResult.solverTruncated,
           itemsUnavailable: null,
         })
         return
@@ -1003,7 +1004,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         plans: outcome.plans,
         warnings: model.warnings ?? [],
         strategy: uiStrategy,
-        qualityOverrides: body.qualityOverrides ?? {},
+        solverTruncated: outcome.truncated,
       }
 
       set({
@@ -1020,7 +1021,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         stale: false,
         error: null,
         resultStrategy: uiStrategy,
-        resultQualityOverrides: cachedResult.qualityOverrides,
+        solverTruncated: outcome.truncated,
         itemsUnavailable: null,
       })
     } catch (error) {

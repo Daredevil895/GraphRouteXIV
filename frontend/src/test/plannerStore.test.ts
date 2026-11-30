@@ -151,7 +151,7 @@ beforeEach(() => {
     manualChoices: {},
     manualComparing: false,
     resultStrategy: null,
-    resultQualityOverrides: {},
+    solverTruncated: false,
     itemsUnavailable: null,
   })
 })
@@ -639,6 +639,46 @@ describe('planner store explicit recalculation', () => {
     expect(usePlannerStore.getState().plans).toEqual([manualPlan])
     expect(usePlannerStore.getState().dirty).toBe(false)
     expect(usePlannerStore.getState().pricingModel).toBeNull()
+  })
+
+  it('flags a truncated solve and keeps the flag on a cache hit', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue({ ...solved, truncated: true })
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }],
+      plans: [],
+      craftStrategy: 'AUTO',
+      status: 'idle',
+      maxMoves: 11,
+    })
+
+    await usePlannerStore.getState().calculate()
+    expect(usePlannerStore.getState().solverTruncated).toBe(true)
+
+    // Same request and prices: the cached result keeps its flag, no second solve.
+    await usePlannerStore.getState().calculate()
+    expect(solveInWorker).toHaveBeenCalledTimes(1)
+    expect(usePlannerStore.getState().solverTruncated).toBe(true)
+  })
+
+  it('clears the truncation flag on a normal outcome', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solved)
+
+    usePlannerStore.setState({
+      solverTruncated: true,
+      targets: [{ ...manualTarget }],
+      plans: [],
+      craftStrategy: 'AUTO',
+      status: 'idle',
+      maxMoves: 12,
+    })
+
+    await usePlannerStore.getState().calculate()
+    expect(usePlannerStore.getState().solverTruncated).toBe(false)
   })
 
   it('seeds MANUAL locks and fetches unlocked pricing once on entry, restores them on leave', async () => {

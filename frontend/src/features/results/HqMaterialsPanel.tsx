@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ItemIcon } from '../../components/ItemIcon'
@@ -19,7 +20,20 @@ export function HqMaterialsPanel() {
   const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
   const clearQualityOverrides = usePlannerStore((store) => store.clearQualityOverrides)
 
-  const icons = useItemIcons(materialOptions.map((item) => item.itemId))
+  const knownIcons = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const item of materialOptions) {
+      if (item.iconUrl) {
+        map.set(item.itemId, item.iconUrl)
+      }
+    }
+    return map
+  }, [materialOptions])
+
+  const icons = useItemIcons(
+    materialOptions.map((item) => item.itemId),
+    knownIcons,
+  )
 
   if (materialOptions.length === 0) {
     return (

@@ -26,8 +26,24 @@ function loadIcon(itemId: number): Promise<string> {
 /**
  * Loads item icons for result rows from GET /api/v1/items/{id}.
  * Results are cached for the whole session; failures are cached as empty.
+ *
+ * `knownIcons` (e.g. the plan model's `itemId -> iconUrl`) seeds the cache
+ * during render so only IDs without a known icon hit the network. Empty URLs
+ * are skipped and fall through to the fetch path.
  */
-export function useItemIcons(itemIds: number[]): Map<number, string> {
+export function useItemIcons(
+  itemIds: number[],
+  knownIcons?: Map<number, string>,
+): Map<number, string> {
+  if (knownIcons) {
+    for (const [id, iconUrl] of knownIcons) {
+      const resolved = resolveApiUrl(iconUrl)
+      if (resolved) {
+        iconCache.set(id, resolved)
+      }
+    }
+  }
+
   const idsKey = [...new Set(itemIds)].sort((left, right) => left - right).join(',')
   const [version, setVersion] = useState(0)
 

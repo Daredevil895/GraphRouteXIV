@@ -93,6 +93,7 @@ export function ResultsPanel() {
   const homeWorldId = usePlannerStore((store) => store.homeWorldId)
   const targets = usePlannerStore((store) => store.targets)
   const resultStrategy = usePlannerStore((store) => store.resultStrategy)
+  const solverTruncated = usePlannerStore((store) => store.solverTruncated)
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
   const model = usePlannerStore((store) => store.model)
   const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
@@ -223,6 +224,11 @@ export function ResultsPanel() {
         <div className={styles.headMeta}>
           {resultStrategy ? (
             <span className="badge">{t(`strategy.${resultStrategy}`)}</span>
+          ) : null}
+          {solverTruncated ? (
+            <span className="badge" title={t('results.approximateHint')}>
+              {t('results.approximate')}
+            </span>
           ) : null}
           {isRefreshing ? (
             <span className={styles.busy}>

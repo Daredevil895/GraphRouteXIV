@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { PlanOption, Purchase } from '../../api/types'
@@ -10,7 +10,7 @@ import { copyText } from '../../lib/clipboard'
 import { buildPlanText } from '../../lib/copyPlan'
 import { formatGil, formatNumber } from '../../lib/format'
 import { purchaseLocation } from '../../lib/vendor'
-import type { Target } from '../../store/planner'
+import { usePlannerStore, type Target } from '../../store/planner'
 import styles from './ResultsPanel.module.css'
 
 interface PlanDetailsProps {
@@ -197,6 +197,7 @@ export function PlanDetails({
 }: PlanDetailsProps) {
   const { t, i18n } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const model = usePlannerStore((store) => store.model)
   // Local "bought" checklist: purely visual, never feeds totals or the solver.
   const [bought, setBought] = useState<Set<string>>(() => new Set())
 
@@ -231,13 +232,28 @@ export function PlanDetails({
   // Visible as soon as anything is checked, including the all-bought state (0 left).
   const showRemaining = boughtCount > 0
 
-  const icons = useItemIcons([
-    ...targets.map((target) => target.itemId),
-    ...plan.purchases.map((purchase) => purchase.itemId),
-    ...plan.crafts.map((craft) => craft.itemId),
-    ...plan.crafts.flatMap((craft) => craft.ingredients.map((ingredient) => ingredient.itemId)),
-    ...plan.leftovers.map((leftover) => leftover.itemId),
-  ])
+  // Icons the model already carries: seeds the hook's cache so only unseen
+  // item IDs fall through to GET /items/{id}.
+  const knownIcons = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const item of model?.items ?? []) {
+      if (item.iconUrl) {
+        map.set(item.itemId, item.iconUrl)
+      }
+    }
+    return map
+  }, [model])
+
+  const icons = useItemIcons(
+    [
+      ...targets.map((target) => target.itemId),
+      ...plan.purchases.map((purchase) => purchase.itemId),
+      ...plan.crafts.map((craft) => craft.itemId),
+      ...plan.crafts.flatMap((craft) => craft.ingredients.map((ingredient) => ingredient.itemId)),
+      ...plan.leftovers.map((leftover) => leftover.itemId),
+    ],
+    knownIcons,
+  )
 
   const vendors: PurchaseEntry[] = []
   const byWorld = new Map<string, PurchaseEntry[]>()
