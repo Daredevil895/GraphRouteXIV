@@ -64,6 +64,8 @@ export default {
     solverSingleThread: 'Der Solver läuft in einem Thread — keine Parallelisierung.',
     loadingSolver: 'Solver wird geladen…',
     solverProgress: 'Solver {{done}}/{{total}}',
+    slowSolve:
+      'Das dauert länger als 30 Sekunden. Entschuldige die Wartezeit — dieser Plan ist komplex.',
     cancel: 'Abbrechen',
     dirty: 'Einstellungen geändert — Plan neu berechnen.',
   },

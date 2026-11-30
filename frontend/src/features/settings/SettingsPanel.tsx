@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { RefreshIcon } from '../../components/Icons'
@@ -61,6 +62,16 @@ export function SettingsPanel() {
   const groups = getHomeWorldGroups(meta)
   const busy = status === 'loading' || isRefreshing || solverProgress !== null
   const disabled = targets.length === 0 || busy
+
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!busy) return
+    const timer = window.setTimeout(() => setSlow(true), 30_000)
+    return () => {
+      window.clearTimeout(timer)
+      setSlow(false)
+    }
+  }, [busy])
   const maxMovesLimit = meta?.limits?.maxMoves ?? 20
 
   const progressLabel = solverProgress
@@ -212,6 +223,12 @@ export function SettingsPanel() {
             {t('settings.refresh')}
           </button>
         </div>
+
+        {busy && slow ? (
+          <p className={styles.slowNotice} role="status" aria-live="polite">
+            {t('settings.slowSolve')}
+          </p>
+        ) : null}
 
         {dirty ? <p className={styles.dirty}>{t('settings.dirty')}</p> : null}
         <p className={`hint ${styles.takesTime}`}>{t('settings.takesTime')}</p>

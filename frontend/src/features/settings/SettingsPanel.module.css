@@ -139,6 +139,17 @@
   color: var(--accent);
 }
 
+.slowNotice {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
 .takesTime {
   margin-top: 8px;
 }
