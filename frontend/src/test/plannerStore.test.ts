@@ -454,7 +454,7 @@ describe('planner store explicit recalculation', () => {
     })
   })
 
-  it('clears pricingModel when quantity, home world, max moves or vendors change', () => {
+  it('keeps pricingModel when quantity, quality, home world, max moves, vendors or quality overrides change', () => {
     const model = manualModel()
     usePlannerStore.setState({
       model,
@@ -465,31 +465,40 @@ describe('planner store explicit recalculation', () => {
       status: 'success',
       maxMoves: 8,
       includeVendors: true,
+      qualityOverrides: {},
     })
 
     const store = usePlannerStore.getState()
 
-    usePlannerStore.setState({ pricingModel: model })
     store.setQuantity(manualTarget.itemId, 3)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().targets[0].quantity).toBe(3)
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
 
-    usePlannerStore.setState({ pricingModel: model })
+    store.setTargetQuality(manualTarget.itemId, 'HQ')
+    expect(usePlannerStore.getState().targets[0].quality).toBe('HQ')
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
+
     store.setHomeWorld(42)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
     expect(usePlannerStore.getState().homeWorldId).toBe(42)
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
 
-    usePlannerStore.setState({ pricingModel: model })
     store.setMaxMoves(4)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
     expect(usePlannerStore.getState().maxMoves).toBe(4)
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
 
-    usePlannerStore.setState({ pricingModel: model })
     store.setIncludeVendors(false)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
     expect(usePlannerStore.getState().includeVendors).toBe(false)
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
 
-    // Manual choice/lock toggles do not change prices, so pricing survives.
-    usePlannerStore.setState({ pricingModel: model })
+    store.setQualityOverride(200, true)
+    expect(usePlannerStore.getState().qualityOverrides[200]).toBe('HQ')
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
+
+    store.clearQualityOverrides()
+    expect(usePlannerStore.getState().qualityOverrides).toEqual({})
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
+
+    // Manual choice/lock toggles do not change prices either.
     store.setLock(manualTarget.itemId, 'CRAFT')
     store.setManualChoice(200, 'BUY')
     expect(usePlannerStore.getState().pricingModel).toBe(model)
@@ -500,6 +509,23 @@ describe('planner store explicit recalculation', () => {
 
     // Restore settings the other tests assume.
     usePlannerStore.setState({ homeWorldId: DEFAULT_HOME_WORLD_ID, includeVendors: true })
+  })
+
+  it('clears pricingModel when the target set changes', () => {
+    const model = manualModel()
+    usePlannerStore.setState({
+      model,
+      pricingModel: model,
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+    })
+
+    usePlannerStore.getState().addTarget(item)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
+
+    usePlannerStore.setState({ pricingModel: model })
+    usePlannerStore.getState().removeTarget(item.id)
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
   })
 
   it('cancels an in-flight model fetch and returns to idle without solving', async () => {
@@ -682,9 +708,9 @@ describe('planner store explicit recalculation', () => {
       pricingModel: model,
     })
 
-    // A demand change drops the stale pricing model without refetching.
+    // A demand change keeps the existing model without refetching.
     usePlannerStore.getState().setQuantity(manualTarget.itemId, 4)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().pricingModel).toBe(model)
     expect(fetchPlanModel).not.toHaveBeenCalled()
     expect(solveInWorker).not.toHaveBeenCalled()
 

@@ -572,7 +572,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
       targets: state.targets.map((target) =>
         target.itemId === itemId ? { ...target, quantity: clampQuantity(quantity) } : target,
       ),
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -600,7 +599,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
           ? { ...target, quality: target.canBeHq ? quality : 'NQ' }
           : target,
       ),
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -612,7 +610,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     cancelPricingRefresh()
     set({
       homeWorldId: worldId,
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
     })
@@ -624,7 +621,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     cancelPricingRefresh()
     set({
       maxMoves: Math.min(limit, Math.max(0, Math.round(moves))),
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -636,7 +632,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     cancelPricingRefresh()
     set({
       includeVendors: include,
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -725,7 +720,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     }
     set({
       qualityOverrides,
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -737,7 +731,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     cancelPricingRefresh()
     set({
       qualityOverrides: {},
-      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
