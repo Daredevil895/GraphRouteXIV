@@ -12,6 +12,8 @@ data/icons/
 # Internal development notes and developer-only tooling
 docs/
 архив md/
+RUN-LOCAL.md
+RUN-SERVER.md
 frontend/README.md
 deploy/README.md
 frontend/dev/
