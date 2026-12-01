@@ -36,6 +36,7 @@ import com.daredevil.ffxivmarket.market.MarketModels;
 import com.daredevil.ffxivmarket.market.MarketService;
 import com.daredevil.ffxivmarket.market.MarketTax;
 import com.daredevil.ffxivmarket.optimize.LotFilter;
+import com.daredevil.ffxivmarket.optimize.TravelMatrix;
 import com.daredevil.ffxivmarket.plan.api.dto.PlanDtos;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -43,8 +44,6 @@ import io.micrometer.core.instrument.Timer;
 
 @Service
 public class PlanService {
-
-    private static final Set<String> EU_DATA_CENTERS = Set.of("chaos", "light");
 
     private final CatalogService catalog;
     private final RecipeGraphService graphService;
@@ -196,7 +195,8 @@ public class PlanService {
                 vendors,
                 Map.copyOf(prepared.vendorPrices()),
                 warnings(prepared),
-                MarketTax.PERCENT);
+                MarketTax.PERCENT,
+                TravelMatrix.revision());
     }
 
     private PreparedPlan prepare(PlanDtos.PlanRequest request) {
@@ -220,15 +220,22 @@ public class PlanService {
         boolean allowFallback = Boolean.TRUE.equals(request.allowCraftFallback())
                 && strategy == CraftStrategy.TARGET_ONLY;
 
-        Map<Integer, Rows.World> worldsById = catalog.findWorlds().stream()
+        Map<Integer, Rows.World> allWorldsById = catalog.findWorlds().stream()
                 .collect(toMap(Rows.World::id, world -> world));
-        Rows.World home = worldsById.get(request.homeWorldId());
+        Rows.World home = allWorldsById.get(request.homeWorldId());
         if (home == null) {
             throw new NotFoundException("World " + request.homeWorldId() + " not found");
         }
-        if (!EU_DATA_CENTERS.contains(home.dataCenterId())) {
-            throw new BadRequestException("Home world must be in Chaos or Light");
+        String homePhysical = TravelMatrix.physicalOf(home.dataCenterId());
+        if (homePhysical == null) {
+            throw new BadRequestException("Home world " + home.id()
+                    + " is outside the travel matrix");
         }
+        Set<String> reachablePhysical = TravelMatrix.reachablePhysical(homePhysical);
+        Map<Integer, Rows.World> worldsById = allWorldsById.entrySet().stream()
+                .filter(entry -> reachablePhysical.contains(entry.getValue().physicalDc())
+                        || entry.getKey() == home.id())
+                .collect(toMap(Map.Entry::getKey, Map.Entry::getValue));
 
         // B3: reject unknown target ids before any provider request, not with a 502.
         Map<Integer, ItemEntity> targetEntities = itemRepository.findAllById(targets.keySet()).stream()

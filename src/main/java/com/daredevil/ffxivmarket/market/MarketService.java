@@ -145,7 +145,7 @@ public class MarketService {
 
     /**
      * Loads a Caffeine {@code getAll} batch. One fetch permit is held for the whole batch,
-     * then ids are chunked by 90 per region (Europe + Oceania) and merged.
+     * then ids are chunked by 90 per region (all four Universalis regions) and merged.
      *
      * <p>Caffeine requires an entry for every requested key, so every missing id is
      * present in the result even when the provider returns nothing for it. The timestamp
@@ -160,10 +160,12 @@ public class MarketService {
         acquireFetchPermit();
         try {
             Map<Integer, MarketModels.ItemListings> merged = new HashMap<>();
+            List<String> regions = List.of("North-America", "Europe", "Oceania", "Japan");
             for (int from = 0; from < ids.size(); from += MAX_IDS_PER_REQUEST) {
                 List<Integer> chunk = ids.subList(from, Math.min(from + MAX_IDS_PER_REQUEST, ids.size()));
-                mergeRegion(merged, provider.fetchRegion("Europe", chunk, LISTINGS_PER_ITEM));
-                mergeRegion(merged, provider.fetchRegion("Oceania", chunk, LISTINGS_PER_ITEM));
+                for (String region : regions) {
+                    mergeRegion(merged, provider.fetchRegion(region, chunk, LISTINGS_PER_ITEM));
+                }
             }
             Instant fetchedAt = Instant.now();
             Map<Integer, MarketModels.CachedItem> result = new HashMap<>();

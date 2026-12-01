@@ -55,7 +55,8 @@ class PlanControllerTest {
                 List.of(),
                 Map.of(4868, 36L),
                 List.of(),
-                MarketTax.PERCENT));
+                MarketTax.PERCENT,
+                "2026-12-01"));
 
         mockMvc.perform(post("/api/v1/plans/model")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -68,6 +69,7 @@ class PlanControllerTest {
                 .andExpect(jsonPath("$.marketDataAsOf").value("2026-11-26T23:55:00Z"))
                 .andExpect(jsonPath("$.vendorPrices.4868").value(36))
                 .andExpect(jsonPath("$.marketTaxPercent").value(5))
+                .andExpect(jsonPath("$.travelRevision").value("2026-12-01"))
                 .andExpect(jsonPath("$.items[0].iconId").value(21003))
                 .andExpect(jsonPath("$.items[0].iconUrl").value("/api/v1/icons/21003.png"))
                 .andExpect(jsonPath("$.recipes[0].canHq").value(false));

@@ -419,6 +419,60 @@ class PlanServiceValidationTest {
         }
     }
 
+    @Test
+    void materiaHomeIsValidAndOnlyOceaniaIsReachable() {
+        givenWorlds();
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973Z"), Map.of()));
+
+        PlanDtos.PlanModelResponse model = service.planModel(request(87, targets(5371), 4));
+
+        assertThat(model.homeWorldId()).isEqualTo(87);
+        assertThat(model.worlds()).extracting(PlanDtos.WorldRef::id).containsExactly(87);
+        assertThat(model.travelRevision()).isEqualTo("2026-12-01");
+    }
+
+    @Test
+    void lotsFromBlockedRegionsAreDroppedBeforeTheModel() {
+        when(catalog.findWorlds()).thenReturn(List.of(
+                new Rows.World(39, "Omega", "chaos", "Chaos", "europe", "Europe"),
+                new Rows.World(73, "Adamantoise", "aether", "Aether", "north-america", "North America"),
+                new Rows.World(90, "Aegis", "elemental", "Elemental", "japan", "Japan")));
+        ItemEntity lumber = item(5371, "Walnut Lumber", true, false, true);
+        when(itemRepository.findAllById(any())).thenReturn(List.of(lumber));
+        when(graphService.build(any(), any())).thenReturn(new PlanModels.RecipeGraph(
+                Set.of(5371), Map.of(), List.of(), Map.of(5371, 1)));
+        Instant upload = Instant.parse("2026-11-27T21:00:00Z");
+        when(market.snapshot(any(), anyBoolean())).thenReturn(new MarketModels.MarketSnapshot(
+                Instant.parse("2026-11-27T21:41:08.973Z"),
+                Map.of(5371, new MarketModels.ItemListings(
+                        5371, upload, List.of(
+                                new MarketModels.Listing(39, "Omega", 100, 5, false, upload),
+                                new MarketModels.Listing(73, "Adamantoise", 110, 5, false, upload),
+                                new MarketModels.Listing(90, "Aegis", 90, 5, false, upload))))));
+
+        PlanDtos.PlanModelResponse model = service.planModel(request(39, targets(5371), 4));
+
+        assertThat(model.worlds()).extracting(PlanDtos.WorldRef::id)
+                .containsExactly(39, 73);
+        assertThat(model.lots()).extracting(PlanDtos.LotModel::worldId)
+                .containsExactlyInAnyOrder(39, 73);
+    }
+
+    @Test
+    void homeWorldOutsideTheTravelMatrixIsBadRequest() {
+        when(catalog.findWorlds()).thenReturn(List.of(
+                new Rows.World(39, "Omega", "shadow", "Shadow", "unknown", "Unknown")));
+
+        assertThatThrownBy(() -> service.planModel(request(39, targets(5371), 4)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("travel matrix");
+    }
+
     private static VendorOfferEntity offer(int itemId, int npcId, int zoneId, long price) {
         VendorOfferEntity offer = mock(VendorOfferEntity.class);
         when(offer.getItemId()).thenReturn(itemId);

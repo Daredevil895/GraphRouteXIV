@@ -1,5 +1,6 @@
 package com.daredevil.ffxivmarket.market;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,6 +11,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriUtils;
 
 import com.daredevil.ffxivmarket.common.ApiMetrics;
 
@@ -39,7 +41,8 @@ public class UniversalisClient implements MarketDataProvider {
             return Map.of();
         }
         String ids = itemIds.stream().map(String::valueOf).collect(Collectors.joining(","));
-        String path = "/api/v2/" + region + "/" + ids + "?listings=" + listingsLimit;
+        String regionSegment = UriUtils.encodePathSegment(region, StandardCharsets.UTF_8);
+        String path = "/api/v2/" + regionSegment + "/" + ids + "?listings=" + listingsLimit;
         String body = get(path, region);
         if (body == null || body.isBlank()) {
             return Map.of();

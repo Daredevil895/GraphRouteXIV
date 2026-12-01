@@ -2,6 +2,7 @@ package com.daredevil.ffxivmarket.catalog.api.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 public final class Dtos {
 
@@ -74,6 +75,7 @@ public final class Dtos {
             Instant importedAt,
             Limits limits,
             RouteCostView routeCost,
+            TravelView travel,
             List<DataCenterView> dataCenters,
             int marketTaxPercent
     ) {
@@ -95,6 +97,28 @@ public final class Dtos {
             int euBase,
             int materiaBase,
             int bothDiscount
+    ) {
+    }
+
+    public record TravelView(
+            String revision,
+            List<PhysicalDcView> physicalDataCenters,
+            Map<String, Map<String, String>> reachability,
+            TravelCosts costs
+    ) {
+    }
+
+    public record PhysicalDcView(
+            String id,
+            String name,
+            List<String> logicalDataCenters
+    ) {
+    }
+
+    public record TravelCosts(
+            int world,
+            Map<String, Map<String, Integer>> base,
+            int multiPhysicalDiscount
     ) {
     }
 }

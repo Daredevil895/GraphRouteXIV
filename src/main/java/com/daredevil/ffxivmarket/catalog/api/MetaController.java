@@ -18,6 +18,7 @@ import com.daredevil.ffxivmarket.config.PlannerProperties;
 import com.daredevil.ffxivmarket.market.MarketTax;
 import com.daredevil.ffxivmarket.optimize.PlanLimits;
 import com.daredevil.ffxivmarket.optimize.RouteCost;
+import com.daredevil.ffxivmarket.optimize.TravelMatrix;
 
 @RestController
 @RequestMapping("/api/v1/meta")
@@ -59,6 +60,26 @@ public class MetaController {
                 })
                 .toList();
 
+        Map<String, Map<String, String>> reachability = new LinkedHashMap<>();
+        for (TravelMatrix.PhysicalDc home : TravelMatrix.physicalDataCenters()) {
+            Map<String, String> row = new LinkedHashMap<>();
+            for (TravelMatrix.PhysicalDc destination : TravelMatrix.physicalDataCenters()) {
+                row.put(destination.id(), TravelMatrix.reachability(home.id(), destination.id()));
+            }
+            reachability.put(home.id(), row);
+        }
+        Dtos.TravelView travel = new Dtos.TravelView(
+                TravelMatrix.revision(),
+                TravelMatrix.physicalDataCenters().stream()
+                        .map(physical -> new Dtos.PhysicalDcView(
+                                physical.id(), physical.name(), physical.logicalDataCenters()))
+                        .toList(),
+                reachability,
+                new Dtos.TravelCosts(
+                        TravelMatrix.WORLD_COST,
+                        TravelMatrix.baseCosts(),
+                        TravelMatrix.MULTI_PHYSICAL_DISCOUNT));
+
         return new Dtos.MetaResponse(
                 importRun == null ? null : importRun.patch(),
                 importRun == null || importRun.finishedAt() == null
@@ -77,6 +98,7 @@ public class MetaController {
                         RouteCost.EU_BASE,
                         RouteCost.MATERIA_BASE,
                         RouteCost.BOTH_DISCOUNT),
+                travel,
                 dataCenters,
                 MarketTax.PERCENT);
     }

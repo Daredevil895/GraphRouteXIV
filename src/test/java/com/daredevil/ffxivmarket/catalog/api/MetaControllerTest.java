@@ -63,6 +63,46 @@ class MetaControllerTest {
     }
 
     @Test
+    void exposesTravelMatrix() throws Exception {
+        mockMvc.perform(get("/api/v1/meta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.travel.revision").value("2026-12-01"))
+                .andExpect(jsonPath("$.travel.physicalDataCenters.length()").value(4))
+                .andExpect(jsonPath("$.travel.physicalDataCenters[0].id").value("north-america"))
+                .andExpect(jsonPath("$.travel.physicalDataCenters[0].name").value("North America"))
+                .andExpect(jsonPath("$.travel.physicalDataCenters[0].logicalDataCenters.length()").value(4))
+                .andExpect(jsonPath("$.travel.physicalDataCenters[3].id").value("japan"))
+                .andExpect(jsonPath("$['travel']['reachability']['north-america']['europe']")
+                        .value("temporary"))
+                .andExpect(jsonPath("$['travel']['reachability']['north-america']['japan']")
+                        .value("blocked"))
+                .andExpect(jsonPath("$['travel']['reachability']['japan']['north-america']")
+                        .value("blocked"))
+                .andExpect(jsonPath("$['travel']['reachability']['japan']['oceania']")
+                        .value("open"))
+                .andExpect(jsonPath("$['travel']['reachability']['oceania']['north-america']")
+                        .value("blocked"))
+                .andExpect(jsonPath("$['travel']['reachability']['oceania']['oceania']")
+                        .value("same"))
+                .andExpect(jsonPath("$.travel.costs.world").value(1))
+                .andExpect(jsonPath("$.travel.costs.multiPhysicalDiscount").value(0))
+                .andExpect(jsonPath("$['travel']['costs']['base']['north-america']['north-america']")
+                        .value(1))
+                .andExpect(jsonPath("$['travel']['costs']['base']['north-america']['europe']")
+                        .value(7))
+                .andExpect(jsonPath("$['travel']['costs']['base']['north-america']['japan']")
+                        .value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void keepsLegacyRouteCostForOneRelease() throws Exception {
+        mockMvc.perform(get("/api/v1/meta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routeCost.euWorld").exists())
+                .andExpect(jsonPath("$.routeCost.bothDiscount").exists());
+    }
+
+    @Test
     void exposesMarketTaxPercent() throws Exception {
         mockMvc.perform(get("/api/v1/meta"))
                 .andExpect(status().isOk())

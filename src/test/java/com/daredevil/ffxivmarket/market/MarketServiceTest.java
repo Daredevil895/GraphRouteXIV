@@ -49,8 +49,11 @@ class MarketServiceTest {
         assertThat(provider.calls).hasSize(2);
         assertThat(provider.calls.getFirst().ids()).containsExactly(5371, 5388);
         assertThat(provider.calls.getLast().ids()).containsExactly(5389);
-        assertThat(provider.europeCalls).isEqualTo(2);
-        assertThat(provider.oceaniaCalls).isEqualTo(2);
+        assertThat(provider.regionCalls).containsOnly(
+                Map.entry("North-America", 2),
+                Map.entry("Europe", 2),
+                Map.entry("Oceania", 2),
+                Map.entry("Japan", 2));
     }
 
     @Test
@@ -63,8 +66,11 @@ class MarketServiceTest {
         assertThat(provider.calls).hasSize(3);
         assertThat(provider.calls).extracting(call -> call.ids().size())
                 .containsExactly(90, 90, 20);
-        assertThat(provider.europeCalls).isEqualTo(3);
-        assertThat(provider.oceaniaCalls).isEqualTo(3);
+        assertThat(provider.regionCalls).containsOnly(
+                Map.entry("North-America", 3),
+                Map.entry("Europe", 3),
+                Map.entry("Oceania", 3),
+                Map.entry("Japan", 3));
     }
 
     @Test
@@ -289,33 +295,30 @@ class MarketServiceTest {
     private static final class StubProvider implements MarketDataProvider {
 
         private final List<Call> calls = new ArrayList<>();
-        private int europeCalls;
-        private int oceaniaCalls;
+        private final Map<String, Integer> regionCalls = new HashMap<>();
         private final Map<Integer, Integer> sequence = new HashMap<>();
 
         @Override
         public Map<Integer, MarketModels.ItemListings> fetchRegion(String region,
                                                                    List<Integer> itemIds,
                                                                    int listingsLimit) {
+            regionCalls.merge(region, 1, Integer::sum);
             if ("Europe".equals(region)) {
-                europeCalls++;
                 calls.add(new Call(List.copyOf(itemIds)));
-            } else {
-                oceaniaCalls++;
             }
+            if (!"Europe".equals(region) && !"Oceania".equals(region)) {
+                return Map.of();
+            }
+            boolean europe = "Europe".equals(region);
             Map<Integer, MarketModels.ItemListings> result = new LinkedHashMap<>();
             Instant now = Instant.now();
             for (Integer itemId : itemIds) {
                 int n = sequence.merge(itemId, 1, Integer::sum);
-                if ("Europe".equals(region)) {
-                    result.put(itemId, new MarketModels.ItemListings(
-                            itemId, now, List.of(new MarketModels.Listing(
-                            39, "Omega", 400 + n, 9, false, now))));
-                } else {
-                    result.put(itemId, new MarketModels.ItemListings(
-                            itemId, now, List.of(new MarketModels.Listing(
-                            87, "Sophia", 500 + n, 20, false, now))));
-                }
+                int worldId = europe ? 39 : 87;
+                String worldName = europe ? "Omega" : "Sophia";
+                result.put(itemId, new MarketModels.ItemListings(
+                        itemId, now, List.of(new MarketModels.Listing(
+                        worldId, worldName, (europe ? 400 : 500) + n, europe ? 9 : 20, false, now))));
             }
             return result;
         }
