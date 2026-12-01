@@ -35,12 +35,36 @@ export interface RouteCost {
   bothDiscount: number
 }
 
+export type TravelReachability = 'same' | 'open' | 'temporary' | 'blocked'
+
+export interface TravelPhysicalDataCenter {
+  id: string
+  name: string
+  logicalDataCenters: string[]
+}
+
+/** ADR 0008 travel costs. `base[homePhysical][destinationPhysical]` is null when blocked. */
+export interface TravelCosts {
+  world: number
+  base: Record<string, Record<string, number | null>>
+  multiPhysicalDiscount: number
+}
+
+export interface TravelInfo {
+  revision: string
+  physicalDataCenters: TravelPhysicalDataCenter[]
+  reachability: Record<string, Record<string, TravelReachability>>
+  costs: TravelCosts
+}
+
 export interface MetaResponse {
   patch: string | null
   importedAt: string | null
   limits?: MetaLimits
-  /** Added in round 3; older servers omit it. */
+  /** Legacy round-3 coefficients; newer servers send `travel` instead. */
   routeCost?: RouteCost
+  /** ADR 0008 physical-DC travel matrix; older servers omit it. */
+  travel?: TravelInfo
   /** Market-lot tax percentage (5 on current servers); older servers omit it. */
   marketTaxPercent?: number
   dataCenters: DataCenter[]
@@ -253,6 +277,8 @@ export interface PlanModelVendor {
 
 export interface PlanModelResponse {
   pricesAsOf: string
+  /** Travel-matrix revision the model was built against (ADR 0008); older servers omit it. */
+  travelRevision?: string
   /** Newest `lastUploadTime` among the requested items (round 3, nullable). */
   marketDataAsOf?: string | null
   craftStrategy?: CraftStrategy

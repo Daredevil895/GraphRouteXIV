@@ -157,6 +157,8 @@ function nodeKey(node: ManualNode): string {
 export function ManualPanel() {
   const { t } = useTranslation()
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
+  const meta = usePlannerStore((store) => store.meta)
+  const homeWorldId = usePlannerStore((store) => store.homeWorldId)
   const model = usePlannerStore((store) => store.model)
   const pricingModel = usePlannerStore((store) => store.pricingModel)
   const plans = usePlannerStore((store) => store.plans)
@@ -198,16 +200,38 @@ export function ManualPanel() {
     [pricingSource, plan, targets, qualityOverrides, manualChoices],
   )
 
-  // EU-wide whole-lot prices for every node; craft buys its direct ingredients.
+  // Physical DCs reachable from the home world (ADR 0008); undefined on old servers.
+  const allowedPhysicalDcs = useMemo(() => {
+    const travel = meta?.travel
+    if (!travel) {
+      return undefined
+    }
+    const homeDc = meta?.dataCenters.find((dc) =>
+      dc.worlds.some((world) => world.id === homeWorldId),
+    )
+    const homePhysical = homeDc?.physicalDc?.toLowerCase()
+    const row = homePhysical ? travel.reachability[homePhysical] : undefined
+    if (!row) {
+      return undefined
+    }
+    return new Set(
+      Object.entries(row)
+        .filter(([, cell]) => cell !== 'blocked')
+        .map(([physical]) => physical.toLowerCase()),
+    )
+  }, [meta, homeWorldId])
+
+  // Reachable whole-lot prices for every node; craft buys its direct ingredients.
   const prices = useMemo(() => {
     const map = new Map<ManualNode, NodePrices>()
     if (!pricingSource) {
       return map
     }
-    const craftOptions = { includeVendors, qualityOverrides, plan }
+    const craftOptions = { includeVendors, qualityOverrides, plan, allowedPhysicalDcs }
     const add = (node: ManualNode) => {
       const buy = priceBuy(pricingSource, node.itemId, node.hq, node.requiredQuantity, {
         includeVendors,
+        allowedPhysicalDcs,
       })
       const craft = node.craftable
         ? priceCraft(
@@ -227,7 +251,7 @@ export function ManualPanel() {
       }
     }
     return map
-  }, [pricingSource, tree, includeVendors, qualityOverrides, plan])
+  }, [pricingSource, tree, includeVendors, qualityOverrides, plan, allowedPhysicalDcs])
 
   const icons = useItemIcons(
     tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)]),

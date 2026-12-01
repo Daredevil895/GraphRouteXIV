@@ -60,6 +60,13 @@ export function SettingsPanel() {
   const cancelSolve = usePlannerStore((store) => store.cancelSolve)
 
   const groups = getHomeWorldGroups(meta)
+  const homePhysical = meta?.dataCenters
+    .find((dc) => dc.worlds.some((world) => world.id === homeWorldId))
+    ?.physicalDc?.toLowerCase()
+  // ADR 0008: NA <-> EU travel is temporary; the plan can still include it.
+  const hasTemporaryTravel = homePhysical
+    ? Object.values(meta?.travel?.reachability[homePhysical] ?? {}).includes('temporary')
+    : false
   const busy = status === 'loading' || isRefreshing || solverProgress !== null
   const disabled = targets.length === 0 || busy
 
@@ -112,6 +119,10 @@ export function SettingsPanel() {
               ))}
             </select>
           </label>
+
+          {hasTemporaryTravel ? (
+            <p className="hint">{t('settings.temporaryTravel')}</p>
+          ) : null}
 
           {metaError ? (
             <div className={styles.metaError}>

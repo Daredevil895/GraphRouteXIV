@@ -6,6 +6,7 @@ import {
   FALLBACK_MAX_RUNS_PER_RECIPE,
   FALLBACK_MAX_VENDOR_QUANTITY,
   FALLBACK_ROUTE_COST,
+  FALLBACK_TRAVEL,
   resolveLimits,
 } from '../solver/limits'
 import { buildMip } from '../solver/model'
@@ -62,6 +63,50 @@ describe('round-3 limits', () => {
     expect(limits.maxRunsPerRecipe).toBe(FALLBACK_MAX_RUNS_PER_RECIPE)
     expect(limits.maxVendorQuantity).toBe(FALLBACK_MAX_VENDOR_QUANTITY)
     expect(limits.routeCost).toEqual(FALLBACK_ROUTE_COST)
+    expect(limits.travel).toEqual(FALLBACK_TRAVEL)
+  })
+
+  it('builds a server-equivalent travel matrix when /meta has no travel', () => {
+    const { travel } = resolveLimits()
+
+    expect(travel.physicalDataCenters.map((physical) => physical.id)).toEqual([
+      'north-america',
+      'europe',
+      'oceania',
+      'japan',
+    ])
+    expect(travel.costs.world).toBe(1)
+    expect(travel.costs.base.europe).toEqual({
+      'north-america': 7,
+      europe: 1,
+      oceania: 7,
+      japan: null,
+    })
+    expect(travel.reachability.europe).toEqual({
+      'north-america': 'temporary',
+      europe: 'same',
+      oceania: 'open',
+      japan: 'blocked',
+    })
+    expect(travel.reachability.oceania).toEqual({
+      'north-america': 'blocked',
+      europe: 'blocked',
+      oceania: 'same',
+      japan: 'blocked',
+    })
+    expect(travel.reachability.japan).toMatchObject({
+      'north-america': 'blocked',
+      europe: 'blocked',
+      oceania: 'open',
+      japan: 'same',
+    })
+  })
+
+  it('uses /meta travel when present', () => {
+    const travel = { ...FALLBACK_TRAVEL, revision: '2026-12-01' }
+    const limits = resolveLimits(undefined, undefined, travel)
+
+    expect(limits.travel).toBe(travel)
   })
 
   it('uses /meta values and ignores broken ones', () => {
@@ -98,7 +143,7 @@ describe('round-3 limits', () => {
     expect(fallback.routeCost.euWorld).toBe(FALLBACK_ROUTE_COST.euWorld)
   })
 
-  it('applies recipe/vendor bounds and route coefficients to the MIP', () => {
+  it('applies recipe/vendor bounds and the travel route coefficients to the MIP', () => {
     const limits = resolveLimits(
       {
         maxTargets: 10,
@@ -111,15 +156,20 @@ describe('round-3 limits', () => {
     )
     const mip = buildMip(model(), 4, limits)
 
-    expect(mip.routeCost).toEqual(limits.routeCost)
+    expect(mip.travel).toBe(limits.travel)
+    expect(mip.homePhysical).toBe('europe')
     expect(mip.raw.colUpper[mip.recipes[0].column]).toBe(7)
     expect(mip.raw.colUpper[mip.vendors[0].column]).toBe(11)
 
     const route = rowEntries(mip, mip.routeRow)
-    const euWorld = mip.worlds.find((world) => !world.isMateria)
-    expect(euWorld).toBeDefined()
-    expect(route.get(euWorld?.column ?? -1)).toBe(2)
-    expect([...route.values()]).toEqual(expect.arrayContaining([4, 5, -6]))
+    const world = mip.worlds.find((entry) => entry.physical === 'europe')
+    expect(world).toBeDefined()
+    expect(route.get(world?.column ?? -1)).toBe(limits.travel.costs.world)
+    const europe = mip.physicals.find((entry) => entry.physical === 'europe')
+    expect(europe).toBeDefined()
+    expect(route.get(europe?.column ?? -1)).toBe(
+      limits.travel.costs.base.europe.europe,
+    )
   })
 
   it('caps lots per SKU defensively', () => {

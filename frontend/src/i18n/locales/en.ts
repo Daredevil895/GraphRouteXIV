@@ -43,6 +43,8 @@ export default {
   settings: {
     title: 'Plan settings',
     homeWorld: 'Home world',
+    temporaryTravel:
+      'Travel between North America and Europe is temporary — plans can still include it.',
     maxMoves: 'Max moves',
     craftStrategy: 'Craft strategy',
     strategyAuto: 'Auto',

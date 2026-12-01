@@ -2,6 +2,8 @@ import type {
   PlanModelLot,
   PlanModelRecipe,
   PlanModelResponse,
+  PlanModelWorld,
+  TravelInfo,
   VendorInfo,
 } from '../api/types'
 import { marketTaxFor, resolveMarketTaxPercent } from '../lib/tax'
@@ -57,13 +59,23 @@ export interface MipRecipeRef {
 export interface MipWorldRef {
   column: number
   worldId: number
-  isMateria: boolean
+  /** Physical data center id from the ADR 0008 travel matrix. */
+  physical: string
+}
+
+export interface MipPhysicalRef {
+  column: number
+  physical: string
 }
 
 export interface BuiltMip {
   raw: RawModelLike
   routeRow: number
-  routeCost: SolverLimits['routeCost']
+  travel: TravelInfo
+  homePhysical: string
+  /** World id -> physical data center id. */
+  worldPhysical: Map<number, string>
+  physicals: MipPhysicalRef[]
   /** Market-lot tax percentage used for the lot column costs (0..5). */
   marketTaxPercent: number
   lots: MipLotRef[]
@@ -85,8 +97,37 @@ interface Row {
   entries: Map<number, number>
 }
 
-const MAX_EU_WORLDS = 15
-const MAX_MATERIA_WORLDS = 5
+/** Maps logical DCs and worlds to their physical data center (ADR 0008). */
+function makePhysicalResolver(travel: TravelInfo) {
+  const logical = new Map<string, string>()
+  const physicalIds = new Map<string, string>()
+  for (const physical of travel.physicalDataCenters) {
+    physicalIds.set(physical.id.toLowerCase(), physical.id)
+    for (const logicalDc of physical.logicalDataCenters) {
+      logical.set(logicalDc.toLowerCase(), physical.id)
+    }
+  }
+  const fallback = (dataCenterId: string): string =>
+    dataCenterId.toLowerCase() === 'materia' ? 'oceania' : 'europe'
+
+  return {
+    ofWorld(world: PlanModelWorld): string {
+      const byDc = logical.get(world.dataCenterId?.toLowerCase() ?? '')
+      if (byDc) {
+        return byDc
+      }
+      const byPhysical = physicalIds.get(world.physicalDc?.toLowerCase() ?? '')
+      if (byPhysical) {
+        return byPhysical
+      }
+      return fallback(world.dataCenterId ?? '')
+    },
+    ofDc(dataCenterId: string | undefined): string {
+      const byDc = logical.get(dataCenterId?.toLowerCase() ?? '')
+      return byDc ?? fallback(dataCenterId ?? '')
+    },
+  }
+}
 
 /** Stable key for one item quality (NQ/HQ) pair — the unit of the server balance model. */
 export function skuKey(itemId: number, hq: boolean): number {
@@ -238,10 +279,17 @@ export function buildMip(
   limits: SolverLimits = DEFAULT_LIMITS,
 ): BuiltMip {
   const homeWorldId = model.homeWorldId
+  const travel = limits.travel
+  const resolvePhysical = makePhysicalResolver(travel)
   const marketTaxPercent = resolveMarketTaxPercent(model.marketTaxPercent)
   const itemNames = new Map(model.items.map((item) => [item.itemId, item.name]))
   const worldNames = new Map(model.worlds.map((world) => [world.id, world.name]))
   const worldDataCenters = new Map(model.worlds.map((world) => [world.id, world.dataCenterId]))
+  const worldPhysical = new Map(
+    model.worlds.map((world) => [world.id, resolvePhysical.ofWorld(world)]),
+  )
+  const homeWorld = model.worlds.find((world) => world.id === homeWorldId)
+  const homePhysical = homeWorld ? resolvePhysical.ofWorld(homeWorld) : 'europe'
 
   // Only items that participate in demand, production or consumption need
   // balance rows. This also prunes deep TARGET_ONLY models where the server
@@ -286,7 +334,7 @@ export function buildMip(
   // the cheapest offer per item. One vendor column per item in both cases.
   const vendorOffers = resolveVendorOffers(model, activeItems)
 
-  // Columns: x(lots), v(vendors), uNq/uHq(recipes), y(worlds), anyEu, anyMat, both.
+  // Columns: x(lots), v(vendors), uNq/uHq(recipes), y(worlds), z(physical DCs).
   const lotRefs: MipLotRef[] = lots.map((lot, index) => ({ column: index, lot }))
   let nextColumn = lotRefs.length
 
@@ -319,34 +367,51 @@ export function buildMip(
 
   const worldRefs: MipWorldRef[] = []
   const worldColumn = new Map<number, number>()
-  const addWorld = (worldId: number, isMateria: boolean) => {
+  const addWorld = (worldId: number) => {
     if (worldColumn.has(worldId)) {
       return
+    }
+    let physical = worldPhysical.get(worldId)
+    if (!physical) {
+      physical = resolvePhysical.ofDc(worldDataCenters.get(worldId))
+      worldPhysical.set(worldId, physical)
     }
     const column = nextColumn
     nextColumn += 1
     worldColumn.set(worldId, column)
-    worldRefs.push({ column, worldId, isMateria })
+    worldRefs.push({ column, worldId, physical })
   }
 
   for (const world of model.worlds) {
     if (world.id === homeWorldId || !lotWorldIds.has(world.id)) {
       continue
     }
-    addWorld(world.id, world.dataCenterId === 'materia')
+    addWorld(world.id)
   }
   for (const worldId of lotWorldIds) {
     if (!worldColumn.has(worldId)) {
-      addWorld(worldId, worldDataCenters.get(worldId) === 'materia')
+      addWorld(worldId)
     }
   }
 
-  const anyEuColumn = nextColumn
-  nextColumn += 1
-  const anyMatColumn = nextColumn
-  nextColumn += 1
-  const bothColumn = nextColumn
-  nextColumn += 1
+  // One binary z_p per physical DC that has a non-home visited world.
+  const physicalGroups = new Map<string, MipWorldRef[]>()
+  for (const world of worldRefs) {
+    const group = physicalGroups.get(world.physical)
+    if (group) {
+      group.push(world)
+    } else {
+      physicalGroups.set(world.physical, [world])
+    }
+  }
+  const physicalRefs: MipPhysicalRef[] = []
+  const physicalColumn = new Map<string, number>()
+  for (const physical of physicalGroups.keys()) {
+    const column = nextColumn
+    nextColumn += 1
+    physicalColumn.set(physical, column)
+    physicalRefs.push({ column, physical })
+  }
   const numCol = nextColumn
 
   const colCost = new Float64Array(numCol)
@@ -380,11 +445,11 @@ export function buildMip(
     colUpper[ref.column] = 1
     integrality[ref.column] = 1
   }
-  for (const column of [anyEuColumn, anyMatColumn, bothColumn]) {
-    colCost[column] = 0
-    colLower[column] = 0
-    colUpper[column] = 1
-    integrality[column] = 1
+  for (const ref of physicalRefs) {
+    colCost[ref.column] = 0
+    colLower[ref.column] = 0
+    colUpper[ref.column] = 1
+    integrality[ref.column] = 1
   }
 
   const rows: Row[] = []
@@ -459,65 +524,43 @@ export function buildMip(
     })
   }
 
-  const euWorlds = worldRefs.filter((world) => !world.isMateria)
-  const materiaWorlds = worldRefs.filter((world) => world.isMateria)
-
-  const addRouteRow = (eu: number, materia: number, anyEu: number, anyMat: number, both: number) => {
-    const entries = new Map<number, number>()
-    for (const world of euWorlds) {
-      entries.set(world.column, eu)
+  // y_w <= z_p and z_p <= sum(y_w for p): z_p is 1 iff physical p is visited.
+  for (const [physical, worlds] of physicalGroups) {
+    const zColumn = physicalColumn.get(physical)
+    if (zColumn === undefined) {
+      continue
     }
-    for (const world of materiaWorlds) {
-      entries.set(world.column, materia)
+    for (const world of worlds) {
+      rows.push({
+        lower: -HIGHS_INF,
+        upper: 0,
+        entries: new Map([
+          [world.column, 1],
+          [zColumn, -1],
+        ]),
+      })
     }
-    if (anyEu !== 0) {
-      entries.set(anyEuColumn, anyEu)
-    }
-    if (anyMat !== 0) {
-      entries.set(anyMatColumn, anyMat)
-    }
-    if (both !== 0) {
-      entries.set(bothColumn, both)
+    const entries = new Map<number, number>([[zColumn, 1]])
+    for (const world of worlds) {
+      entries.set(world.column, -1)
     }
     rows.push({ lower: -HIGHS_INF, upper: 0, entries })
   }
 
-  // m <= 15 * anyEu
-  addRouteRow(1, 0, -MAX_EU_WORLDS, 0, 0)
-  // m >= anyEu
-  addRouteRow(-1, 0, 1, 0, 0)
-  // k <= 5 * anyMat
-  addRouteRow(0, 1, 0, -MAX_MATERIA_WORLDS, 0)
-  // k >= anyMat
-  addRouteRow(0, -1, 0, 1, 0)
-  // both <= anyEu
-  addRouteRow(0, 0, -1, 0, 1)
-  // both <= anyMat
-  addRouteRow(0, 0, 0, -1, 1)
-  // both >= anyEu + anyMat - 1
-  {
-    const entries = new Map<number, number>([
-      [anyEuColumn, 1],
-      [anyMatColumn, 1],
-      [bothColumn, -1],
-    ])
-    rows.push({ lower: -HIGHS_INF, upper: 1, entries })
-  }
-
-  // route = euWorld*m + materiaWorld*k + euBase*anyEu
-  //       + materiaBase*anyMat - bothDiscount*both <= K
+  // route = sum(world * y_w) + sum(base[home][p] * z_p) <= K
   const routeRow = rows.length
   {
     const entries = new Map<number, number>()
     for (const world of worldRefs) {
-      entries.set(
-        world.column,
-        world.isMateria ? limits.routeCost.materiaWorld : limits.routeCost.euWorld,
-      )
+      entries.set(world.column, travel.costs.world)
     }
-    entries.set(anyEuColumn, limits.routeCost.euBase)
-    entries.set(anyMatColumn, limits.routeCost.materiaBase)
-    entries.set(bothColumn, -limits.routeCost.bothDiscount)
+    for (const ref of physicalRefs) {
+      const base = travel.costs.base[homePhysical]?.[ref.physical]
+      if (typeof base !== 'number') {
+        throw new Error(`No travel base cost from ${homePhysical} to ${ref.physical}`)
+      }
+      entries.set(ref.column, base)
+    }
     rows.push({ lower: -HIGHS_INF, upper: maxMoves, entries })
   }
 
@@ -559,7 +602,10 @@ export function buildMip(
       integrality,
     },
     routeRow,
-    routeCost: limits.routeCost,
+    travel,
+    homePhysical,
+    worldPhysical,
+    physicals: physicalRefs,
     marketTaxPercent,
     lots: lotRefs,
     vendors: vendorRefs,

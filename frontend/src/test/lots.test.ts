@@ -13,6 +13,7 @@ function model(overrides: Partial<PlanModelResponse> = {}): PlanModelResponse {
       { id: 1, name: 'Chaos One', dataCenterId: 'Chaos', physicalDc: 'Europe', region: 'EU' },
       { id: 2, name: 'Light One', dataCenterId: 'Light', physicalDc: 'Europe', region: 'EU' },
       { id: 3, name: 'Materia One', dataCenterId: 'Materia', physicalDc: 'Oceania', region: 'OCE' },
+      { id: 4, name: 'NA One', dataCenterId: 'Aether', physicalDc: 'north-america', region: 'NA' },
     ],
     items: [],
     demands: [],
@@ -57,6 +58,35 @@ describe('priceBuy lot eligibility', () => {
     expect(result.optimal?.total).toBe(740)
     expect(result.unit?.total).toBe(740)
     expect(result.optimal?.lots.map((entry) => entry.worldId).sort()).toEqual([1, 2])
+  })
+
+  it('filters eligibly by an explicit reachable physical set', () => {
+    const m = model({
+      lots: [lot(10, 1, 100, 5), lot(10, 3, 1, 10), lot(10, 4, 50, 5)],
+    })
+
+    const europeOnly = priceBuy(m, 10, false, 5, {
+      includeVendors: false,
+      allowedPhysicalDcs: new Set(['europe']),
+    })
+    expect(europeOnly.optimal?.lots.map((entry) => entry.worldId)).toEqual([1])
+    expect(europeOnly.optimal?.total).toBe(500)
+
+    const withNa = priceBuy(m, 10, false, 10, {
+      includeVendors: false,
+      allowedPhysicalDcs: new Set(['europe', 'north-america']),
+    })
+    expect(withNa.optimal?.lots.map((entry) => entry.worldId).sort()).toEqual([1, 4])
+    expect(withNa.optimal?.lots.some((entry) => entry.worldId === 3)).toBe(false)
+    expect(withNa.optimal?.total).toBe(750)
+  })
+
+  it('keeps the old EU-only fallback when no physical set is given', () => {
+    const m = model({ lots: [lot(10, 1, 100, 5), lot(10, 3, 1, 10), lot(10, 4, 1, 10)] })
+
+    const result = priceBuy(m, 10, false, 5, noVendors)
+
+    expect(result.optimal?.lots.map((entry) => entry.worldId)).toEqual([1])
   })
 })
 

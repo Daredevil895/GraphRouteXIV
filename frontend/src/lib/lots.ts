@@ -50,6 +50,8 @@ export interface SkuCraftPrice {
 
 export interface BuyOptions {
   includeVendors: boolean
+  /** ADR 0008: physical DCs reachable from the home world. */
+  allowedPhysicalDcs?: ReadonlySet<string>
 }
 
 export interface CraftOptions extends BuyOptions {
@@ -154,6 +156,7 @@ function eligibleLots(
   model: PlanModelResponse,
   itemId: number,
   hq: boolean,
+  allowedPhysicalDcs?: ReadonlySet<string>,
 ): MarketLot[] {
   const percent = resolveMarketTaxPercent(model.marketTaxPercent)
   const worlds = new Map(model.worlds.map((world) => [world.id, world]))
@@ -163,7 +166,15 @@ function eligibleLots(
       continue
     }
     const world = worlds.get(lot.worldId)
-    if (!isEuropean(world)) {
+    if (!world) {
+      continue
+    }
+    // New servers: only physical DCs reachable from the home world are eligible.
+    // Old servers/tests keep the EU-only fallback.
+    const eligible = allowedPhysicalDcs
+      ? allowedPhysicalDcs.has(world.physicalDc?.toLowerCase() ?? '')
+      : isEuropean(world)
+    if (!eligible) {
       continue
     }
     const quantity = Math.floor(lot.quantity)
@@ -366,7 +377,7 @@ export function priceBuy(
   options: BuyOptions,
 ): SkuBuyPrice {
   const needed = requiredUnits(quantity)
-  const lots = eligibleLots(model, itemId, hq)
+  const lots = eligibleLots(model, itemId, hq, options.allowedPhysicalDcs)
   const vendor =
     options.includeVendors && !hq ? cheapestVendorPrice(model, itemId) : null
   return {
@@ -399,6 +410,7 @@ export function priceCraft(
       const ingredientHq = options.qualityOverrides[ingredient.itemId] === 'HQ'
       const buy = priceBuy(model, ingredient.itemId, ingredientHq, ingredientNeeded, {
         includeVendors: options.includeVendors,
+        allowedPhysicalDcs: options.allowedPhysicalDcs,
       })
       const variant = buy[mode]
       if (!variant) {

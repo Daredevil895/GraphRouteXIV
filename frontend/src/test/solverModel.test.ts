@@ -342,3 +342,95 @@ describe('market tax', () => {
     expect(plan.totalCost).toBe(sumWithTax)
   })
 })
+
+describe('ADR 0008 route model', () => {
+  const home = {
+    id: 39,
+    name: 'Omega',
+    dataCenterId: 'chaos',
+    physicalDc: 'europe',
+    region: 'Europe',
+  }
+  const euWorld = {
+    id: 66,
+    name: 'Raiden',
+    dataCenterId: 'light',
+    physicalDc: 'europe',
+    region: 'Europe',
+  }
+  const naWorld = {
+    id: 1,
+    name: 'Adamantoise',
+    dataCenterId: 'aether',
+    physicalDc: 'north-america',
+    region: 'NA',
+  }
+
+  function routeEntry(
+    mip: ReturnType<typeof buildMip>,
+    kind: 'world' | 'physical',
+    id: number | string,
+  ): number | undefined {
+    const column =
+      kind === 'world'
+        ? mip.worlds.find((world) => world.worldId === id)?.column
+        : mip.physicals.find((physical) => physical.physical === id)?.column
+    if (column === undefined) {
+      return undefined
+    }
+    return rowEntries(mip, mip.routeRow).get(column)
+  }
+
+  it('charges one world move plus the physical base for each visited DC', () => {
+    const mip = buildMip(
+      model({
+        worlds: [home, euWorld, naWorld],
+        demands: [{ itemId: 5371, name: 'Walnut Lumber', hq: false, quantity: 2 }],
+        lots: [
+          { itemId: 5371, worldId: 66, hq: false, pricePerUnit: 100, quantity: 1, total: 100 },
+          { itemId: 5371, worldId: 1, hq: false, pricePerUnit: 100, quantity: 1, total: 100 },
+        ],
+      }),
+      20,
+    )
+
+    expect(mip.homePhysical).toBe('europe')
+    expect(routeEntry(mip, 'world', 66)).toBe(1)
+    expect(routeEntry(mip, 'world', 1)).toBe(1)
+    expect(routeEntry(mip, 'physical', 'europe')).toBe(1)
+    expect(routeEntry(mip, 'physical', 'north-america')).toBe(7)
+
+    const values = new Float64Array(mip.raw.numCol)
+    const euLot = mip.lots.find((ref) => ref.lot.worldId === 66)
+    const naLot = mip.lots.find((ref) => ref.lot.worldId === 1)
+    if (!euLot || !naLot) {
+      throw new Error('expected both market lots')
+    }
+    values[euLot.column] = 1
+    values[naLot.column] = 1
+    const plan = buildPlan(mip, values, 1000, true)
+
+    // 7 (NA base) + 1 (EU base) + 2 world moves.
+    expect(plan.moves).toBe(10)
+  })
+
+  it('throws when a bought world is in a physical DC blocked from home', () => {
+    const blocked = model({
+      worlds: [
+        home,
+        {
+          id: 90,
+          name: 'Tonberry',
+          dataCenterId: 'elemental',
+          physicalDc: 'japan',
+          region: 'JP',
+        },
+      ],
+      lots: [
+        { itemId: 5371, worldId: 90, hq: false, pricePerUnit: 100, quantity: 1, total: 100 },
+      ],
+    })
+
+    expect(() => buildMip(blocked, 4)).toThrow(/No travel base cost/)
+  })
+})

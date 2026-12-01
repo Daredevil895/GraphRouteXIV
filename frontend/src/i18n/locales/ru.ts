@@ -47,6 +47,8 @@ export default {
   settings: {
     title: 'Параметры плана',
     homeWorld: 'Домашний мир',
+    temporaryTravel:
+      'Переходы между Северной Америкой и Европой временные — их всё равно можно включить в план.',
     maxMoves: 'Максимум переходов',
     craftStrategy: 'Стратегия крафта',
     strategyAuto: 'Авто',

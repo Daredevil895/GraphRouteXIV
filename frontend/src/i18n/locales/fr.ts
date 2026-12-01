@@ -43,6 +43,8 @@ export default {
   settings: {
     title: 'Paramètres du plan',
     homeWorld: "Monde d'attache",
+    temporaryTravel:
+      "Les déplacements entre l'Amérique du Nord et l'Europe sont temporaires — les plans peuvent quand même les inclure.",
     maxMoves: 'Déplacements max.',
     craftStrategy: 'Stratégie de fabrication',
     strategyAuto: 'Auto',

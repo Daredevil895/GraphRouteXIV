@@ -850,7 +850,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         maxMoves: body.maxMoves,
         timeLimitSec: DEFAULT_TIME_LIMIT_SEC,
         budgetMs: defaultBudgetMs(body.maxMoves),
-        limits: resolveLimits(state.meta?.limits, state.meta?.routeCost),
+        limits: resolveLimits(state.meta?.limits, state.meta?.routeCost, state.meta?.travel),
         onProgress: (progress) => set({ solverProgress: progress }),
       })
 

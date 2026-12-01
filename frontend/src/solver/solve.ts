@@ -61,29 +61,25 @@ function worldNameOf(mip: BuiltMip, worldId: number): string {
 }
 
 function computeRoute(mip: BuiltMip, visitedWorldIds: Set<number>): number {
-  let eu = 0
-  let materia = 0
+  let cost = 0
+  const physicals = new Set<string>()
   for (const worldId of visitedWorldIds) {
     if (worldId === mip.homeWorldId) {
       continue
     }
-    if (mip.worldDataCenters.get(worldId) === 'materia') {
-      materia += 1
-    } else {
-      eu += 1
+    cost += mip.travel.costs.world
+    const physical = mip.worldPhysical.get(worldId)
+    if (physical) {
+      physicals.add(physical)
     }
   }
-  const anyEu = eu > 0 ? 1 : 0
-  const anyMat = materia > 0 ? 1 : 0
-  const both = anyEu === 1 && anyMat === 1 ? 1 : 0
-  const cost = mip.routeCost
-  return Math.round(
-    cost.euWorld * eu +
-      cost.materiaWorld * materia +
-      cost.euBase * anyEu +
-      cost.materiaBase * anyMat -
-      cost.bothDiscount * both,
-  )
+  for (const physical of physicals) {
+    const base = mip.travel.costs.base[mip.homePhysical]?.[physical]
+    if (typeof base === 'number') {
+      cost += base
+    }
+  }
+  return Math.round(cost)
 }
 
 /**
