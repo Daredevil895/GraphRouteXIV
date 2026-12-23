@@ -1,10 +1,9 @@
 import type {
   PlanModelResponse,
   PlanModelWorld,
-  PlanOption,
   Quality,
 } from '../api/types'
-import { findRecipe, type ManualMode } from './manual'
+import { findRecipe, type ManualChoiceMode } from './manual'
 import { marketTaxFor, resolveMarketTaxPercent } from './tax'
 
 export type PriceMode = 'optimal' | 'unit'
@@ -58,7 +57,6 @@ export interface BuyOptions {
 
 export interface CraftOptions extends BuyOptions {
   qualityOverrides: Record<number, Quality>
-  plan?: PlanOption | null
 }
 
 /** Positive whole units to buy; malformed or non-positive input demands one. */
@@ -407,7 +405,7 @@ export function priceCraft(
   options: CraftOptions,
 ): SkuCraftPrice {
   const needed = requiredUnits(quantity)
-  const recipe = findRecipe(model, itemId, hq, options.plan ?? undefined)
+  const recipe = findRecipe(model, itemId, hq)
   if (!recipe) {
     return { needed, optimal: null, unit: null }
   }
@@ -440,7 +438,7 @@ export function priceCraft(
 
 /** A direct ingredient of a crafted parent, already priced in both variants. */
 export interface CraftChildPrice {
-  mode: ManualMode
+  mode: ManualChoiceMode
   requiredQuantity: number
   buy: SkuBuyPrice
   craft: SkuCraftPrice | null

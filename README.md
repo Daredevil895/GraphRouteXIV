@@ -19,8 +19,8 @@ your browser.
   - **Auto** — the planner decides what to craft.
   - **Target only** — buy intermediate items, craft only the final target.
   - **Full tree** — craft everything and buy only raw materials.
-  - **Manual** — choose craft or buy for the target and its direct
-    sub-crafts; deeper levels are decided automatically.
+  - **Manual** — leave any recipe row on **Auto**, or fix it to **Buy** or
+    **Craft** at any depth; every Pareto plan uses the same fixed choices.
 - **HQ / NQ support** — pick quality per target and per material.
 - **Shopping checklist** — tick purchases off while you shop; checkboxes and
   totals remain, with no "Left to spend" line.
@@ -151,34 +151,30 @@ Prices are cached for five minutes and never refresh automatically — press
 
 ### Manual mode
 
-Manual mode shows each target and, while the target is Craft, the direct
-ingredients of a crafted target (levels 1–2, compact inline list). Each row
-shows both **Buy** and **Craft** prices for the selected price basis (**Min
-total** or **Per-unit lots**, chosen inside the header's collapsed **Price
-basis** details), together with the source worlds and a **New worlds** badge
-when a route fallback used offers outside the selected plan's route. Shared
-ingredients are pooled across the plan and show an "Across plan" badge. Each
-row's own Buy/Craft option prices stay stable when you switch that row's own
-mode, though child choices still cascade into a parent's Craft estimate and
-shared-pool changes can affect other pooled rows. The target recipe block was
-removed: target rows have no recipe arrow or panel in Craft or Buy (in Craft
-they just show the direct ingredient rows below). Direct ingredients open a
-recipe panel from their arrow only in Craft mode (one child recipe at a time).
-Child panels are visually nested
-under the child row; each panel is titled
-`Recipe: <item name>`, shows `Yield: X · Crafts: N` and material rows with
-42px icons, names, quality controls and totals, using the already-loaded
-pricing model with no extra request. HQ-capable direct-child rows (unless
-they are also a target) and deeper HQ-capable materials inside a recipe panel
-get compact NQ/HQ toggles; targets, non-HQ rows and also-targets keep static
-quality badges, and visible direct-child materials show read-only synced
-badges. Target row icons are 48px and child row icons 42px. Before the first
-plan the panel appears in the empty results area as a market estimate using
-all reachable worlds; after a plan it prefers the selected plan's route.
-Choosing an option marks the plan as out of date and shows a Recalculate
-banner: press **Recalculate** to rebuild plan totals and Pareto. Deeper
-ingredients are decided by the solver. Prices include tax and do not include
-travel.
+Manual mode shows each target and its full recipe tree (levels 1, 2, 3 and
+deeper). Every craftable row has three explicit states: **Auto** (the solver
+decides), **Buy** and **Craft** (fixed choices). Only fixed choices are sent
+to the solver, and all Pareto plans are calculated with the same set of
+fixes; selecting another Pareto plan changes the plan details and route
+context, never the row modes. **Reset** returns every row to Auto.
+
+Each row shows both **Buy** and **Craft** prices for the selected price basis
+(**Min total** or **Per-unit lots**, chosen inside the header's collapsed
+**Price basis** details), together with the source worlds and a **New worlds**
+badge when a route fallback used offers outside the selected plan's route.
+Shared ingredients are pooled across the plan and show an "Across plan"
+badge. Each row's own Buy/Craft option prices stay stable when you switch
+that row's own mode, though child choices still cascade into a parent's Craft
+estimate and shared-pool changes can affect other pooled rows. Craftable
+Auto/Craft rows show their recipe meta (`Recipe: <name>`, `Yield: X · Crafts:
+N`) and nested ingredient rows; Buy hides descendants. HQ-capable non-target
+rows at any depth get compact NQ/HQ toggles; targets, non-HQ rows and
+also-targets keep static quality badges. Target row icons are 48px and child
+row icons 42px. Before the first plan the panel appears in the empty results
+area as a market estimate using all reachable worlds; after a plan it prefers
+the selected plan's route. Changing a choice marks the plan as out of date
+and shows a Recalculate banner: press **Recalculate** to rebuild plan totals
+and Pareto. Prices include tax and do not include travel.
 
 ## Configuration
 

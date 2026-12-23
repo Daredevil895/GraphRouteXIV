@@ -6,7 +6,7 @@ import type {
   PlanModelResponse,
   PlanModelWorld,
 } from '../api/types'
-import type { ManualMode, ManualNode } from '../lib/manual'
+import type { ManualChoiceMode, ManualNode } from '../lib/manual'
 import { computeManualRowPrices, manualSkuKey } from '../lib/manualPricing'
 
 const worlds: PlanModelWorld[] = [
@@ -55,7 +55,7 @@ function recipe(
 function node(
   itemId: number,
   requiredQuantity: number,
-  mode: ManualMode,
+  mode: ManualChoiceMode,
   options: { hq?: boolean; craftable?: boolean; children?: ManualNode[] } = {},
 ): ManualNode {
   return {
@@ -117,6 +117,50 @@ describe('computeManualRowPrices pooled demand', () => {
     expect(prices.get(manualSkuKey(100, false))!.craft.optimal.total).toBe(16040)
     expect(prices.get(manualSkuKey(101, false))!.craft.optimal.total).toBe(64160)
   })
+
+  it('propagates pooled demand recursively through level-3+ crafts with yields', () => {
+    const m = model({
+      recipes: [
+        recipe(1, 100, [{ itemId: 200, amount: 2 }], 2),
+        recipe(2, 200, [{ itemId: 300, amount: 4 }], 3),
+        recipe(3, 300, [{ itemId: 400, amount: 1 }], 2),
+      ],
+      lots: [lot(300, 1, 100, 8), lot(400, 1, 10, 4)],
+    })
+    const tree = [
+      node(100, 5, 'CRAFT', {
+        craftable: true,
+        children: [
+          node(200, 6, 'CRAFT', {
+            craftable: true,
+            children: [
+              node(300, 8, 'CRAFT', {
+                craftable: true,
+                children: [node(400, 4, 'BUY')],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ]
+
+    const prices = compute(m, tree)
+    const row200 = prices.get(manualSkuKey(200, false))!
+    const row300 = prices.get(manualSkuKey(300, false))!
+    const row400 = prices.get(manualSkuKey(400, false))!
+
+    expect(prices.size).toBe(4)
+    // ceil(5/2)=3 runs -> 6 of 200; ceil(6/3)=2 -> 8 of 300; ceil(8/2)=4 -> 4 of 400.
+    expect(row200.poolQuantity).toBe(6)
+    expect(row300.poolQuantity).toBe(8)
+    expect(row400.poolQuantity).toBe(4)
+    expect(row400.buy.optimal.total).toBe(40)
+    expect(row300.buy.optimal.total).toBe(800)
+    expect(row300.craft.optimal.total).toBe(40)
+    expect(row200.craft.optimal.total).toBe(40)
+    expect(prices.get(manualSkuKey(100, false))!.craft.optimal.total).toBe(40)
+    expect(prices.get(manualSkuKey(100, false))!.craft.optimal.lots).toEqual([])
+  })
 })
 
 describe('computeManualRowPrices buy and craft options', () => {
@@ -156,6 +200,54 @@ describe('computeManualRowPrices buy and craft options', () => {
       row.craft.unit,
     ]) {
       expect(option).toEqual({ total: null, lots: [], sources: [], newWorlds: 0 })
+    }
+  })
+})
+
+describe('computeManualRowPrices AUTO rows', () => {
+  const m = model({
+    recipes: [
+      recipe(1, 100, [{ itemId: 200, amount: 1 }]),
+      recipe(2, 200, [{ itemId: 300, amount: 2 }]),
+    ],
+    lots: [lot(200, 1, 100, 2), lot(300, 1, 10, 4)],
+  })
+  const treeFor = (mode: ManualChoiceMode): ManualNode[] => [
+    node(100, 2, 'AUTO', {
+      craftable: true,
+      children: [
+        node(200, 2, mode, {
+          craftable: true,
+          children: [node(300, 4, 'BUY')],
+        }),
+      ],
+    }),
+  ]
+
+  it('prices zero-demand AUTO rows locally at their required quantity', () => {
+    const prices = compute(m, treeFor('AUTO'))
+    const row200 = prices.get(manualSkuKey(200, false))!
+    const row300 = prices.get(manualSkuKey(300, false))!
+    const row100 = prices.get(manualSkuKey(100, false))!
+
+    expect(row200.poolQuantity).toBe(2)
+    expect(row200.buy.optimal.total).toBe(200)
+    expect(row200.craft.optimal.total).toBe(40)
+    expect(row300.poolQuantity).toBe(4)
+    expect(row300.buy.optimal.total).toBe(40)
+    expect(row100.craft.optimal.total).toBe(200)
+  })
+
+  it('keeps a row buy/craft options identical when toggling AUTO, BUY and CRAFT', () => {
+    const auto = compute(m, treeFor('AUTO')).get(manualSkuKey(200, false))!
+    const buy = compute(m, treeFor('BUY')).get(manualSkuKey(200, false))!
+    const craft = compute(m, treeFor('CRAFT')).get(manualSkuKey(200, false))!
+
+    for (const row of [auto, buy, craft]) {
+      expect(row.buy.optimal.total).toBe(200)
+      expect(row.buy.unit.total).toBe(200)
+      expect(row.craft.optimal.total).toBe(40)
+      expect(row.craft.unit.total).toBe(40)
     }
   })
 })
@@ -201,7 +293,7 @@ describe('computeManualRowPrices craft preview scenarios', () => {
       lot(300, 1, 20, 12),
     ],
   })
-  const tree = (childMode: ManualMode): ManualNode[] => [
+  const tree = (childMode: ManualChoiceMode): ManualNode[] => [
     node(100, 6, 'CRAFT', {
       craftable: true,
       children: [node(200, 6, childMode, { craftable: true })],
@@ -209,26 +301,27 @@ describe('computeManualRowPrices craft preview scenarios', () => {
     node(300, 3, 'BUY'),
   ]
 
-  it('keeps a BUY child buy and craft options identical to its CRAFT mode', () => {
+  it('keeps a child buy and craft options identical across AUTO, BUY and CRAFT', () => {
     const crafted = compute(m, tree('CRAFT')).get(manualSkuKey(200, false))!
     const bought = compute(m, tree('BUY')).get(manualSkuKey(200, false))!
+    const auto = compute(m, tree('AUTO')).get(manualSkuKey(200, false))!
 
-    expect(bought.buy.optimal.total).toBe(crafted.buy.optimal.total)
-    expect(bought.buy.unit.total).toBe(crafted.buy.unit.total)
-    expect(bought.craft.optimal.total).toBe(crafted.craft.optimal.total)
-    expect(bought.craft.unit.total).toBe(crafted.craft.unit.total)
-    expect(bought.buy.optimal.total).toBe(300)
-    expect(bought.craft.optimal.total).toBe(216)
+    for (const row of [auto, bought, crafted]) {
+      expect(row.buy.optimal.total).toBe(300)
+      expect(row.buy.unit.total).toBe(300)
+      expect(row.craft.optimal.total).toBe(216)
+      expect(row.craft.unit.total).toBe(216)
+      expect(row.craft.optimal.sources).toEqual(['Home'])
+    }
   })
 
-  it('prices BUY child craft ingredients against base plus scenario demand', () => {
+  it('prices non-CRAFT child craft ingredients against base plus scenario demand', () => {
     const bought = compute(m, tree('BUY')).get(manualSkuKey(200, false))!
 
     // Ingredient pool: base 3 + child recipe need 12 = 15; 30 + 240 = 270.
     // Proportional share: 12 * 270 / 15 = 216 (unadjusted base pool gives 120).
     expect(bought.craft.optimal.total).toBe(216)
     expect(bought.craft.unit.total).toBe(216)
-    expect(bought.craft.optimal.sources).toEqual(['Home'])
   })
 })
 
@@ -282,5 +375,41 @@ describe('computeManualRowPrices route-aware sourcing', () => {
     expect(shared.total).toBe(220)
     expect(shared.sources.sort()).toEqual(['Away', 'Route'])
     expect(shared.newWorlds).toBe(0)
+  })
+
+  it('does not let a route vendor mask a cheaper global market fallback', () => {
+    const vendorModel = model({
+      lots: [
+        lot(10, 3, 50, 1), // cheaper global market outside the route
+        lot(40, 2, 100, 1), // in-route market lot
+        lot(40, 3, 10, 1), // cheaper global market outside the route
+      ],
+      vendorPrices: { 10: 100, 40: 10, 50: 30 },
+    })
+    const prices = compute(
+      vendorModel,
+      [node(10, 1, 'BUY'), node(40, 1, 'BUY'), node(50, 1, 'BUY')],
+      { includeVendors: true, routeWorldIds: new Set([2]) },
+    )
+
+    const fallback = prices.get(manualSkuKey(10, false))!.buy
+    expect(fallback.optimal.total).toBe(50)
+    expect(fallback.optimal.lots.map((entry) => entry.worldId)).toEqual([3])
+    expect(fallback.optimal.sources).toEqual(['Away'])
+    expect(fallback.optimal.newWorlds).toBe(1)
+    expect(fallback.unit.total).toBe(50)
+    expect(fallback.unit.newWorlds).toBe(1)
+
+    // In-route market lots are still preferred when present.
+    const routed = prices.get(manualSkuKey(40, false))!.buy.optimal
+    expect(routed.total).toBe(100)
+    expect(routed.sources).toEqual(['Route'])
+    expect(routed.newWorlds).toBe(0)
+
+    // Global fallback can still use a vendor when enabled.
+    const vendorOnly = prices.get(manualSkuKey(50, false))!.buy.optimal
+    expect(vendorOnly.total).toBe(30)
+    expect(vendorOnly.sources).toEqual(['NPC'])
+    expect(vendorOnly.newWorlds).toBe(0)
   })
 })

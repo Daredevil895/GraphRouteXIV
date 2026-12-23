@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import type {
-  PlanModelResponse,
-  PlanOption,
-  Quality,
-} from '../api/types'
+import type { PlanModelResponse, Quality } from '../api/types'
 import {
-  applyManualSeed,
+  buildManualLocks,
   buildManualTree,
   collectManualItemIds,
-  seedManualChoices,
+  findRecipe,
+  stabilizeManualRecipes,
   variantTotal,
-  type ManualSeed,
   type ManualTargetInput,
 } from '../lib/manual'
 
@@ -28,7 +24,7 @@ function baseModel(): PlanModelResponse {
       { itemId: 400, name: 'Raw B', canBeHq: true },
       { itemId: 500, name: 'No HQ', canBeHq: true },
     ],
-    demands: [{ itemId: 100, name: 'Target', hq: true, quantity: 3 }],
+    demands: [{ itemId: 100, name: 'Target', hq: false, quantity: 3 }],
     recipes: [
       {
         id: 1,
@@ -49,51 +45,45 @@ function baseModel(): PlanModelResponse {
       },
       { id: 3, resultItemId: 500, yield: 1, canHq: false, ingredients: [] },
     ],
-    lots: [
-      { itemId: 100, worldId: 39, hq: true, pricePerUnit: 100, quantity: 10, total: 1000 },
-      { itemId: 200, worldId: 39, hq: false, pricePerUnit: 10, quantity: 50, total: 500 },
-      { itemId: 200, worldId: 39, hq: true, pricePerUnit: 20, quantity: 50, total: 1000 },
-      { itemId: 400, worldId: 39, hq: false, pricePerUnit: 4, quantity: 50, total: 200 },
-    ],
+    lots: [],
     vendors: [],
-    vendorPrices: { 300: 2, 400: 1 },
+    vendorPrices: {},
     warnings: [],
   }
 }
 
-function basePlan(): PlanOption {
-  return {
-    moves: 0,
-    totalCost: 100,
-    purchases: [],
-    crafts: [
-      {
-        itemId: 100,
-        itemName: 'Target',
-        recipeId: 1,
-        hq: true,
-        runs: 3,
-        yield: 1,
-        produced: 3,
-        ingredients: [{ itemId: 200, itemName: 'Sub', amount: 2 }],
-      },
-      {
-        itemId: 200,
-        itemName: 'Sub',
-        recipeId: 2,
-        hq: false,
-        runs: 3,
-        yield: 2,
-        produced: 6,
-        ingredients: [
-          { itemId: 300, itemName: 'Raw A', amount: 3 },
-          { itemId: 400, itemName: 'Raw B', amount: 1 },
-        ],
-      },
-    ],
-    leftovers: [],
-    worlds: ['Omega'],
-  }
+function deepModel(): PlanModelResponse {
+  const model = baseModel()
+  model.items = [
+    { itemId: 100, name: 'Root', canBeHq: true },
+    { itemId: 200, name: 'Level 2', canBeHq: true },
+    { itemId: 300, name: 'Level 3', canBeHq: true },
+    { itemId: 400, name: 'Level 4', canBeHq: false },
+  ]
+  model.recipes = [
+    {
+      id: 10,
+      resultItemId: 100,
+      yield: 2,
+      canHq: true,
+      ingredients: [{ itemId: 200, amount: 2 }],
+    },
+    {
+      id: 20,
+      resultItemId: 200,
+      yield: 3,
+      canHq: true,
+      ingredients: [{ itemId: 300, amount: 4 }],
+    },
+    {
+      id: 30,
+      resultItemId: 300,
+      yield: 1,
+      canHq: true,
+      ingredients: [{ itemId: 400, amount: 1 }],
+    },
+  ]
+  return model
 }
 
 const target: ManualTargetInput = {
@@ -120,32 +110,170 @@ function recipeViewModel(): PlanModelResponse {
   return model
 }
 
-describe('manual tree builder', () => {
-  it('shows only the target and its direct subcrafts', () => {
-    const tree = buildManualTree(baseModel(), basePlan(), [target], {})
+describe('findRecipe', () => {
+  it('picks the first HQ-capable recipe deterministically for HQ and NQ', () => {
+    const model = baseModel()
+    model.recipes = [
+      {
+        id: 41,
+        resultItemId: 900,
+        yield: 1,
+        canHq: false,
+        ingredients: [{ itemId: 1, amount: 1 }],
+      },
+      {
+        id: 42,
+        resultItemId: 900,
+        yield: 1,
+        canHq: true,
+        ingredients: [{ itemId: 2, amount: 1 }],
+      },
+      {
+        id: 43,
+        resultItemId: 900,
+        yield: 1,
+        canHq: true,
+        ingredients: [{ itemId: 3, amount: 1 }],
+      },
+    ]
 
-    expect(tree).toHaveLength(1)
-    expect(tree[0].itemId).toBe(100)
-    expect(tree[0].children.map((node) => node.itemId)).toEqual([200])
-
-    const levelThree = tree[0].children[0].children
-    expect(levelThree).toHaveLength(0)
-    const allIds = tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)])
-    expect(allIds).not.toContain(300)
-    expect(allIds).not.toContain(400)
+    expect(findRecipe(model, 900, true)?.id).toBe(42)
+    expect(findRecipe(model, 900, false)?.id).toBe(42)
+    // Repeated lookups and tree building never switch recipe.
+    expect(findRecipe(model, 900, false)?.id).toBe(42)
+    const tree = buildManualTree(
+      model,
+      [{ itemId: 900, quantity: 1, lock: 'CRAFT', quality: 'NQ' }],
+      {},
+    )
+    expect(tree[0].children.map((child) => child.itemId)).toEqual([2])
   })
 
-  it('shows a raw direct ingredient as a buy-only leaf with its quantity', () => {
-    const tree = buildManualTree(recipeViewModel(), basePlan(), [target], {})
+  it('falls back to the first candidate for NQ and returns nothing for HQ when none is HQ-capable', () => {
+    const model = baseModel()
+    model.recipes = [
+      {
+        id: 51,
+        resultItemId: 901,
+        yield: 1,
+        canHq: false,
+        ingredients: [{ itemId: 1, amount: 1 }],
+      },
+      {
+        id: 52,
+        resultItemId: 901,
+        yield: 1,
+        canHq: false,
+        ingredients: [{ itemId: 2, amount: 1 }],
+      },
+    ]
+
+    expect(findRecipe(model, 901, false)?.id).toBe(51)
+    expect(findRecipe(model, 901, true)).toBeUndefined()
+    expect(findRecipe(model, 999, false)).toBeUndefined()
+  })
+})
+
+describe('stabilizeManualRecipes', () => {
+  it('keeps the deterministic recipe and removes the other candidate for a multi-recipe item', () => {
+    const model = baseModel()
+    const extra = {
+      id: 99,
+      resultItemId: 100,
+      yield: 2,
+      canHq: true,
+      ingredients: [{ itemId: 400, amount: 1 }],
+    }
+    model.recipes = [...model.recipes, extra]
+
+    const stabilized = stabilizeManualRecipes(model)
+
+    expect(stabilized).not.toBe(model)
+    expect(stabilized.recipes.filter((recipe) => recipe.resultItemId === 100)).toEqual([
+      model.recipes[0],
+    ])
+    expect(stabilized.recipes.filter((recipe) => recipe.resultItemId !== 100)).toEqual(
+      model.recipes.filter((recipe) => recipe.resultItemId !== 100 && recipe !== extra),
+    )
+    expect({ ...stabilized, recipes: model.recipes }).toEqual(model)
+    expect(stabilizeManualRecipes(baseModel())).toBeDefined()
+    const single = baseModel()
+    expect(stabilizeManualRecipes(single)).toBe(single)
+  })
+})
+
+describe('manual tree builder', () => {
+  it('builds recursive levels 3+ with yield-aware quantities', () => {
+    const tree = buildManualTree(
+      deepModel(),
+      [{ itemId: 100, quantity: 5, lock: 'CRAFT', quality: 'NQ' }],
+      {},
+    )
+
+    expect(tree).toHaveLength(1)
+    const root = tree[0]
+    expect(root.itemId).toBe(100)
+    expect(root.requiredQuantity).toBe(5)
+    expect(root.mode).toBe('CRAFT')
+    expect(root.craftable).toBe(true)
+
+    const level2 = root.children[0]
+    // ceil(5 / 2) = 3 parent runs, 2 per run.
+    expect(level2.itemId).toBe(200)
+    expect(level2.requiredQuantity).toBe(6)
+    expect(level2.mode).toBe('AUTO')
+
+    const level3 = level2.children[0]
+    // ceil(6 / 3) = 2 runs, 4 per run.
+    expect(level3.itemId).toBe(300)
+    expect(level3.requiredQuantity).toBe(8)
+    expect(level3.mode).toBe('AUTO')
+
+    const level4 = level3.children[0]
+    // ceil(8 / 1) = 8 runs, 1 per run.
+    expect(level4.itemId).toBe(400)
+    expect(level4.name).toBe('Level 4')
+    expect(level4.requiredQuantity).toBe(8)
+    expect(level4.mode).toBe('BUY')
+    expect(level4.craftable).toBe(false)
+    expect(level4.children).toEqual([])
+  })
+
+  it('lets level-3+ rows be fixed to BUY or CRAFT', () => {
+    const model = deepModel()
+    const targets: ManualTargetInput[] = [
+      { itemId: 100, quantity: 5, lock: 'CRAFT', quality: 'NQ' },
+    ]
+
+    const bought = buildManualTree(model, targets, {}, { 300: 'BUY' })
+    const level3Bought = bought[0].children[0].children[0]
+    expect(level3Bought.mode).toBe('BUY')
+    expect(level3Bought.children).toEqual([])
+
+    const crafted = buildManualTree(model, targets, {}, { 300: 'CRAFT' })
+    const level3Crafted = crafted[0].children[0].children[0]
+    expect(level3Crafted.mode).toBe('CRAFT')
+    expect(level3Crafted.children.map((child) => child.itemId)).toEqual([400])
+
+    const auto = buildManualTree(model, targets, {}, { 300: 'AUTO' })
+    const level3Auto = auto[0].children[0].children[0]
+    expect(level3Auto.mode).toBe('AUTO')
+    expect(level3Auto.children.map((child) => child.itemId)).toEqual([400])
+  })
+
+  it('shows a raw ingredient as a buy-only leaf with its required quantity', () => {
+    const tree = buildManualTree(
+      recipeViewModel(),
+      [{ ...target, quality: 'NQ', lock: 'CRAFT' }],
+      {},
+    )
 
     expect(tree[0].children.map((node) => node.itemId)).toEqual([200, 300])
-
-    const raw = tree[0].children[1]
-    expect(raw).toEqual({
+    expect(tree[0].children[1]).toEqual({
       itemId: 300,
       name: 'Raw A',
       hq: false,
-      // 1 per target run × 3 runs from the plan.
+      // 1 per target run × ceil(3 / 1) runs.
       requiredQuantity: 3,
       craftable: false,
       craftUnavailableBecauseHq: false,
@@ -154,10 +282,12 @@ describe('manual tree builder', () => {
     })
   })
 
-  it('applies quality overrides to a raw ingredient without making it craftable', () => {
-    const tree = buildManualTree(recipeViewModel(), basePlan(), [target], {
-      300: 'HQ',
-    })
+  it('applies quality overrides to an ingredient without making it craftable', () => {
+    const tree = buildManualTree(
+      recipeViewModel(),
+      [{ ...target, quality: 'NQ', lock: 'CRAFT' }],
+      { 300: 'HQ' } as Record<number, Quality>,
+    )
     const raw = tree[0].children[1]
 
     expect(raw.hq).toBe(true)
@@ -166,40 +296,26 @@ describe('manual tree builder', () => {
     expect(raw.mode).toBe('BUY')
   })
 
-  it('keeps raw and craft ingredients below level two hidden', () => {
-    const tree = buildManualTree(recipeViewModel(), basePlan(), [target], {})
-    const ids = tree.flatMap((node) => [
-      node.itemId,
-      ...node.children.flatMap((child) => [
-        child.itemId,
-        ...child.children.map((grandchild) => grandchild.itemId),
-      ]),
-    ])
+  it('shows an explicit AUTO target without inferring a plan mode', () => {
+    const tree = buildManualTree(baseModel(), [target], {})
 
-    expect(ids).toEqual([100, 200, 300])
-    // 400 is a level-three ingredient of the 200 subcraft.
-    expect(ids).not.toContain(400)
-    expect(tree[0].children[0].children).toEqual([])
+    expect(tree[0].name).toBe('Target')
+    expect(tree[0].mode).toBe('AUTO')
+    expect(tree[0].craftable).toBe(true)
+    expect(tree[0].requiredQuantity).toBe(3)
+    expect(tree[0].children.map((node) => node.itemId)).toEqual([200])
+
+    const child = tree[0].children[0]
+    // 2 per target run × ceil(3 / 1) runs.
+    expect(child.requiredQuantity).toBe(6)
+    expect(child.mode).toBe('AUTO')
+    expect(child.children.map((node) => node.itemId)).toEqual([300, 400])
+    expect(child.children.map((node) => node.mode)).toEqual(['BUY', 'BUY'])
   })
 
-  it('uses the target lock for an ingredient that is also a target', () => {
-    const tree = buildManualTree(
-      baseModel(),
-      basePlan(),
-      [target, { itemId: 200, quantity: 1, lock: 'BUY', quality: 'NQ' }],
-      {},
-    )
-
-    const nested = tree[0].children[0]
-    expect(nested.itemId).toBe(200)
-    expect(nested.mode).toBe('BUY')
-    expect(tree[1].mode).toBe('BUY')
-  })
-
-  it('keeps a bought target childless even with raw ingredients in its recipe', () => {
+  it('keeps a bought target childless even with ingredients in its recipe', () => {
     const tree = buildManualTree(
       recipeViewModel(),
-      basePlan(),
       [{ ...target, lock: 'BUY' }],
       {},
     )
@@ -208,47 +324,75 @@ describe('manual tree builder', () => {
     expect(tree[0].children).toEqual([])
   })
 
-  it('includes every direct ingredient in the request item ids', () => {
-    const ids = collectManualItemIds(recipeViewModel(), basePlan(), [target])
+  it('uses the target mode for an ingredient that is also a target', () => {
+    const tree = buildManualTree(
+      baseModel(),
+      [
+        { ...target, lock: 'CRAFT' },
+        { itemId: 200, quantity: 1, lock: 'BUY', quality: 'NQ' },
+      ],
+      {},
+    )
 
-    expect([...ids].sort((left, right) => left - right)).toEqual([100, 200, 300])
-    expect(ids.has(300)).toBe(true)
+    const nested = tree[0].children[0]
+    expect(nested.itemId).toBe(200)
+    expect(nested.mode).toBe('BUY')
+    expect(nested.children).toEqual([])
+    expect(tree[1].mode).toBe('BUY')
+
+    // An AUTO target still wins over a nested manual choice.
+    const autoTarget = buildManualTree(
+      baseModel(),
+      [
+        { ...target, lock: 'CRAFT' },
+        { itemId: 200, quantity: 1, lock: 'AUTO', quality: 'NQ' },
+      ],
+      {},
+      { 200: 'CRAFT' },
+    )
+    expect(autoTarget[0].children[0].mode).toBe('AUTO')
   })
 
-  it('uses the plan runs and recipe yield for required quantities', () => {
-    const tree = buildManualTree(baseModel(), basePlan(), [target], {})
+  it('reads per-row choices for nested craftable items', () => {
+    const targets: ManualTargetInput[] = [{ ...target, lock: 'CRAFT', quality: 'NQ' }]
 
-    expect(tree[0].requiredQuantity).toBe(3)
-    // 2 per target run × 3 runs from the plan.
-    expect(tree[0].children[0].requiredQuantity).toBe(6)
+    const crafted = buildManualTree(baseModel(), targets, {}, { 200: 'CRAFT' })
+    expect(crafted[0].children[0].mode).toBe('CRAFT')
+    expect(crafted[0].children[0].children.map((node) => node.itemId)).toEqual([300, 400])
+
+    const bought = buildManualTree(baseModel(), targets, {}, { 200: 'BUY' })
+    expect(bought[0].children[0].mode).toBe('BUY')
+    expect(bought[0].children[0].children).toEqual([])
+
+    const auto = buildManualTree(baseModel(), targets, {}, { 200: 'AUTO' })
+    expect(auto[0].children[0].mode).toBe('AUTO')
+    expect(auto[0].children[0].children).toHaveLength(2)
   })
 
-  it('falls back to ceil(quantity / yield) when the plan has no craft entry', () => {
-    const plan: PlanOption = { ...basePlan(), crafts: [] }
-    const tree = buildManualTree(baseModel(), plan, [{ ...target, lock: 'CRAFT' }], {})
+  it('coerces CRAFT to BUY for a target with no HQ-capable recipe', () => {
+    const tree = buildManualTree(
+      baseModel(),
+      [{ itemId: 500, quantity: 2, lock: 'CRAFT', quality: 'HQ' }],
+      {},
+    )
+    const node = tree[0]
 
-    expect(tree[0].requiredQuantity).toBe(3)
-    // Parent recipe yield is 1, so 3 runs → 6 subcraft units.
-    expect(tree[0].children[0].requiredQuantity).toBe(6)
+    expect(node.craftable).toBe(false)
+    expect(node.craftUnavailableBecauseHq).toBe(true)
+    expect(node.mode).toBe('BUY')
+    expect(node.children).toEqual([])
   })
 
-  it('does not show subcrafts for a target that is bought', () => {
-    const tree = buildManualTree(baseModel(), basePlan(), [{ ...target, lock: 'BUY' }], {})
-
-    expect(tree[0].mode).toBe('BUY')
-    expect(tree[0].children).toEqual([])
-  })
-
-  it('marks an HQ-impossible subcraft as buy-only', () => {
+  it('coerces a nested CRAFT choice on a non-craftable SKU to BUY', () => {
     const model = baseModel()
     model.recipes = model.recipes.map((recipe) =>
       recipe.resultItemId === 200 ? { ...recipe, canHq: false } : recipe,
     )
     const tree = buildManualTree(
       model,
-      basePlan(),
       [{ ...target, lock: 'CRAFT' }],
       { 200: 'HQ' } as Record<number, Quality>,
+      { 200: 'CRAFT' },
     )
     const child = tree[0].children[0]
 
@@ -256,72 +400,123 @@ describe('manual tree builder', () => {
     expect(child.craftable).toBe(false)
     expect(child.craftUnavailableBecauseHq).toBe(true)
     expect(child.mode).toBe('BUY')
+    expect(child.children).toEqual([])
   })
 
-  it('marks an HQ target as buy-only when no HQ-capable recipe exists', () => {
-    const target500: ManualTargetInput = {
-      itemId: 500,
-      quantity: 2,
-      lock: 'CRAFT',
-      quality: 'HQ',
-    }
-    const tree = buildManualTree(baseModel(), basePlan(), [target500], {})
-    const node = tree[0]
-
-    expect(node.craftable).toBe(false)
-    expect(node.craftUnavailableBecauseHq).toBe(true)
-    expect(node.mode).toBe('BUY')
-    expect(node.children).toHaveLength(0)
-  })
-
-  it('reads target locks and subcraft choices, coercing impossible crafts to BUY', () => {
-    const locked: ManualTargetInput = { ...target, lock: 'CRAFT' }
+  it('stops recursion on recipe cycles using the ancestor stack', () => {
+    const model = baseModel()
+    model.items = [
+      { itemId: 100, name: 'A', canBeHq: true },
+      { itemId: 200, name: 'B', canBeHq: true },
+    ]
+    model.recipes = [
+      {
+        id: 1,
+        resultItemId: 100,
+        yield: 1,
+        canHq: true,
+        ingredients: [{ itemId: 200, amount: 1 }],
+      },
+      {
+        id: 2,
+        resultItemId: 200,
+        yield: 1,
+        canHq: true,
+        ingredients: [{ itemId: 100, amount: 1 }],
+      },
+    ]
     const tree = buildManualTree(
-      baseModel(),
-      basePlan(),
-      [locked],
-      { 200: 'HQ' } as Record<number, Quality>,
-      { 200: 'BUY' },
+      model,
+      [{ itemId: 100, quantity: 1, lock: 'CRAFT', quality: 'NQ' }],
+      {},
     )
 
-    expect(tree[0].mode).toBe('CRAFT')
-    // The subcraft is forced to HQ by the quality override but only has an
-    // HQ-capable recipe here, so BUY wins from the explicit choice.
-    expect(tree[0].children[0].hq).toBe(true)
-    expect(tree[0].children[0].mode).toBe('BUY')
+    const child = tree[0].children[0]
+    const cycle = child.children[0]
+    expect(child.itemId).toBe(200)
+    expect(cycle.itemId).toBe(100)
+    expect(cycle.children).toEqual([])
+  })
+})
+
+describe('collectManualItemIds', () => {
+  it('collects every reachable item in the full recipe tree, ignoring modes', () => {
+    const model = recipeViewModel()
+    const ids = collectManualItemIds(model, [{ ...target, lock: 'BUY', quality: 'NQ' }])
+
+    expect([...ids].sort((left, right) => left - right)).toEqual([100, 200, 300, 400])
+  })
+})
+
+describe('buildManualLocks', () => {
+  it('locks target choices and reachable manual choices, skipping AUTO, stale and raw CRAFT', () => {
+    const targets: ManualTargetInput[] = [{ ...target, lock: 'AUTO', quality: 'NQ' }]
+    const locks = buildManualLocks(recipeViewModel(), targets, {}, {
+      100: 'CRAFT',
+      200: 'CRAFT',
+      300: 'CRAFT',
+      400: 'BUY',
+      999: 'BUY',
+    })
+
+    expect(locks).toEqual({ 200: 'CRAFT', 400: 'BUY' })
   })
 
-  it('defaults to CRAFT targets and BUY children before the first plan', () => {
-    const tree = buildManualTree(baseModel(), null, [target], {})
+  it('locks manual choices even under a BUY target using the full tree', () => {
+    const targets: ManualTargetInput[] = [{ ...target, lock: 'BUY', quality: 'NQ' }]
+    const locks = buildManualLocks(recipeViewModel(), targets, {}, { 200: 'CRAFT' })
 
-    expect(tree[0].name).toBe('Target')
-    expect(tree[0].mode).toBe('CRAFT')
-    expect(tree[0].requiredQuantity).toBe(3)
-    expect(tree[0].children).toHaveLength(1)
-    expect(tree[0].children[0].itemId).toBe(200)
-    expect(tree[0].children[0].mode).toBe('BUY')
-    // 2 per target run × ceil(3 / 1) runs.
-    expect(tree[0].children[0].requiredQuantity).toBe(6)
-
-    const bought = buildManualTree(baseModel(), null, [{ ...target, lock: 'BUY' }], {})
-    expect(bought[0].mode).toBe('BUY')
-    expect(bought[0].children).toEqual([])
-
-    const crafted = buildManualTree(baseModel(), null, [target], {}, { 200: 'CRAFT' })
-    expect(crafted[0].children[0].mode).toBe('CRAFT')
+    expect(locks).toEqual({ 100: 'BUY', 200: 'CRAFT' })
   })
 
-  it('collects the pre-plan tree item ids without a plan', () => {
-    const ids = collectManualItemIds(recipeViewModel(), null, [target])
+  it('lets explicit target locks win over manual choices and skips impossible target CRAFT', () => {
+    const targets: ManualTargetInput[] = [
+      { itemId: 100, quantity: 3, lock: 'BUY', quality: 'NQ' },
+      { itemId: 500, quantity: 1, lock: 'CRAFT', quality: 'HQ' },
+      { itemId: 300, quantity: 1, lock: 'CRAFT', quality: 'NQ' },
+    ]
+    const locks = buildManualLocks(recipeViewModel(), targets, {}, { 100: 'CRAFT' })
 
-    expect([...ids].sort((left, right) => left - right)).toEqual([100, 200, 300])
+    expect(locks).toEqual({ 100: 'BUY' })
   })
 
-  it('seeds target locks and subcraft choices from the plan', () => {
-    const seed = seedManualChoices(baseModel(), basePlan(), [target], {})
+  it('keeps craftable target CRAFT and always locks target BUY', () => {
+    const targets: ManualTargetInput[] = [
+      { itemId: 100, quantity: 3, lock: 'CRAFT', quality: 'NQ' },
+      { itemId: 500, quantity: 1, lock: 'BUY', quality: 'HQ' },
+    ]
 
-    expect(seed.targetLocks).toEqual({ 100: 'CRAFT' })
-    expect(seed.choices).toEqual({ 200: 'CRAFT' })
+    expect(buildManualLocks(recipeViewModel(), targets, {})).toEqual({
+      100: 'CRAFT',
+      500: 'BUY',
+    })
+  })
+
+  it('skips manual CRAFT when a reachable occurrence is HQ without an HQ-capable recipe', () => {
+    const model = recipeViewModel()
+    model.recipes = model.recipes.map((recipe) =>
+      recipe.resultItemId === 200 ? { ...recipe, canHq: false } : recipe,
+    )
+    const targets: ManualTargetInput[] = [{ ...target, lock: 'AUTO', quality: 'NQ' }]
+
+    expect(
+      buildManualLocks(model, targets, { 200: 'HQ' } as Record<number, Quality>, {
+        200: 'CRAFT',
+      }),
+    ).toEqual({})
+    expect(buildManualLocks(model, targets, {}, { 200: 'CRAFT' })).toEqual({
+      200: 'CRAFT',
+    })
+  })
+
+  it('ignores AUTO manual choices and choices outside the current tree', () => {
+    const targets: ManualTargetInput[] = [{ ...target, lock: 'AUTO', quality: 'NQ' }]
+    const locks = buildManualLocks(recipeViewModel(), targets, {}, {
+      200: 'AUTO',
+      500: 'CRAFT',
+    })
+
+    expect(locks).toEqual({})
   })
 })
 
@@ -339,33 +534,5 @@ describe('variantTotal', () => {
   it('returns null when the selected variant has no offers', () => {
     expect(variantTotal({ optimal: null, unit: { total: 90 } }, 'optimal')).toBeNull()
     expect(variantTotal({ optimal: { total: 120 }, unit: null }, 'unit')).toBeNull()
-  })
-})
-
-describe('applyManualSeed', () => {
-  it('fills only AUTO target locks and keeps explicit choices', () => {
-    const targets: ManualTargetInput[] = [
-      { ...target, lock: 'AUTO' },
-      { itemId: 200, quantity: 1, lock: 'BUY', quality: 'NQ' },
-      { itemId: 300, quantity: 1, lock: 'CRAFT', quality: 'NQ' },
-    ]
-    const seed: ManualSeed = {
-      targetLocks: { 100: 'CRAFT', 200: 'CRAFT', 300: 'BUY' },
-      choices: { 200: 'CRAFT' },
-    }
-
-    const merged = applyManualSeed(targets, { 200: 'BUY' }, seed)
-
-    expect(merged.targets.map((entry) => entry.lock)).toEqual(['CRAFT', 'BUY', 'CRAFT'])
-    expect(merged.manualChoices).toEqual({ 200: 'BUY' })
-  })
-
-  it('adds seeded subcraft choices but never overrides explicit ones', () => {
-    const merged = applyManualSeed([target], { 200: 'BUY' }, {
-      targetLocks: { 100: 'CRAFT' },
-      choices: { 200: 'CRAFT', 300: 'CRAFT' },
-    })
-
-    expect(merged.manualChoices).toEqual({ 200: 'BUY', 300: 'CRAFT' })
   })
 })

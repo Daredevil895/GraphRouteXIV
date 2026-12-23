@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { PlanModelItem, PlanModelRecipe, Quality } from '../../api/types'
 import { ItemIcon } from '../../components/ItemIcon'
 import { QualityBadge } from '../../components/QualityBadge'
 import { useItemIcons } from '../../hooks/useItemIcons'
@@ -9,7 +9,7 @@ import { formatGil } from '../../lib/format'
 import {
   buildManualTree,
   findRecipe,
-  type ManualMode,
+  type ManualChoiceMode,
   type ManualNode,
   type ManualVariant,
 } from '../../lib/manual'
@@ -23,10 +23,11 @@ import { usePlannerStore } from '../../store/planner'
 import styles from './ManualPanel.module.css'
 
 interface ManualRowProps {
-  mode: ManualMode
+  mode: ManualChoiceMode
   craftable: boolean
   label: string
   kind: 'target' | 'child'
+  depth: number
   icon?: string
   iconSize: number
   hq: boolean
@@ -37,11 +38,7 @@ interface ManualRowProps {
   disabled?: boolean
   qualityEditable?: boolean
   onQualityChange?: (hq: boolean) => void
-  hasRecipe?: boolean
-  expanded?: boolean
-  detailsId?: string
-  onToggleDetails?: () => void
-  onChange: (mode: ManualMode) => void
+  onChange: (mode: ManualChoiceMode) => void
 }
 
 function QualityToggle({
@@ -85,6 +82,7 @@ function ManualRow({
   craftable,
   label,
   kind,
+  depth,
   icon,
   iconSize,
   hq,
@@ -95,17 +93,14 @@ function ManualRow({
   disabled = false,
   qualityEditable = false,
   onQualityChange,
-  hasRecipe,
-  expanded,
-  detailsId,
-  onToggleDetails,
   onChange,
 }: ManualRowProps) {
   const { t, i18n } = useTranslation()
   const sourceName = (source: string) => (source === 'NPC' ? t('manual.npc') : source)
   const shared = price !== undefined && price.poolQuantity > quantity
+  const fixed = craftable && mode !== 'AUTO'
 
-  const renderOption = (choice: ManualMode) => {
+  const renderOption = (choice: 'BUY' | 'CRAFT') => {
     const option: ManualOptionPrice | undefined = price
       ? choice === 'CRAFT'
         ? price.craft[variant]
@@ -151,8 +146,35 @@ function ManualRow({
     )
   }
 
+  const renderAuto = () => {
+    const active = mode === 'AUTO'
+    return (
+      <button
+        type="button"
+        className={`${styles.option} ${styles.optionAuto} ${active ? styles.optionActive : ''}`}
+        aria-pressed={active}
+        disabled={disabled}
+        title={t('manual.autoHint')}
+        onClick={() => onChange('AUTO')}
+      >
+        <span className={styles.optionHead}>
+          <span className={styles.optionLabel}>{t('manual.auto')}</span>
+        </span>
+        <span className={styles.optionMeta}>
+          <span className={styles.optionSources}>{t('manual.solverDecides')}</span>
+        </span>
+      </button>
+    )
+  }
+
   return (
-    <div className={styles.row}>
+    <div
+      className={styles.row}
+      data-kind={kind}
+      data-mode={mode}
+      data-fixed={fixed ? 'true' : undefined}
+      data-depth={depth}
+    >
       <span className={styles.itemCell}>
         {icon ? <ItemIcon src={icon} size={iconSize} /> : null}
         <span className={styles.itemText}>
@@ -180,6 +202,7 @@ function ManualRow({
       <div className={styles.options} role="group" aria-label={label}>
         {craftable ? (
           <>
+            {renderAuto()}
             {renderOption('BUY')}
             {renderOption('CRAFT')}
           </>
@@ -192,120 +215,22 @@ function ManualRow({
           </>
         )}
       </div>
-
-      {kind === 'child' && hasRecipe ? (
-        <button
-          type="button"
-          className={styles.detailsButton}
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-          aria-label={t('manual.recipe')}
-          title={t('manual.recipe')}
-          onClick={onToggleDetails}
-        >
-          <svg
-            className={`${styles.chevron} ${expanded ? styles.chevronOpen : ''}`}
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-          >
-            <path
-              d="M4 6l4 4 4-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
-      ) : (
-        <span className={styles.detailsSpacer} aria-hidden="true" />
-      )}
     </div>
   )
 }
 
-interface RecipeDetailsProps {
-  id: string
-  recipe: PlanModelRecipe
-  requiredQuantity: number
-  ownerName: string
-  nested: boolean
-  itemInfo: Map<number, PlanModelItem>
-  visibleChildIds: Set<number>
-  qualityOverrides: Record<number, Quality>
-  onQualityChange: (itemId: number, hq: boolean) => void
-}
-
-/** Direct materials for the row's quantity using the chosen recipe. */
-function RecipeDetails({
-  id,
-  recipe,
-  requiredQuantity,
-  ownerName,
-  nested,
-  itemInfo,
-  visibleChildIds,
-  qualityOverrides,
-  onQualityChange,
-}: RecipeDetailsProps) {
-  const { t } = useTranslation()
-  const runs = Math.max(1, Math.ceil(requiredQuantity / (recipe.yield || 1)))
-  const panelClass = `${styles.recipePanel}${nested ? ` ${styles.recipePanelNested}` : ''}`
-
-  return (
-    <div
-      id={id}
-      className={panelClass}
-      role="region"
-      aria-label={t('manual.recipeDetails')}
-      data-nested={nested ? 'true' : undefined}
-    >
-      <div className={styles.recipeMeta}>
-        <span className={styles.recipeTitle}>
-          {t('manual.recipeTitle', { name: ownerName })}
-        </span>
-        <span className={styles.recipeMetaText}>
-          {t('manual.recipeMeta', { yield: recipe.yield, runs })}
-        </span>
-      </div>
-      <ul className={styles.materials}>
-        {recipe.ingredients.map((ingredient) => {
-          const item = itemInfo.get(ingredient.itemId)
-          const name = item?.name ?? `#${ingredient.itemId}`
-          const hq = qualityOverrides[ingredient.itemId] === 'HQ'
-          const editable = Boolean(item?.canBeHq) && !visibleChildIds.has(ingredient.itemId)
-          return (
-            <li key={ingredient.itemId} className={styles.material}>
-              <span className={styles.materialIcon}>
-                <ItemIcon src={item?.iconUrl ?? null} size={42} />
-              </span>
-              <span className={styles.materialName}>{name}</span>
-              <span className={styles.materialQuality}>
-                {editable ? (
-                  <QualityToggle
-                    hq={hq}
-                    name={name}
-                    onChange={(next) => onQualityChange(ingredient.itemId, next)}
-                  />
-                ) : (
-                  <QualityBadge hq={hq} />
-                )}
-              </span>
-              <span className={styles.materialQty}>×{ingredient.amount * runs}</span>
-            </li>
-          )
-        })}
-      </ul>
-    </div>
-  )
-}
-
-function nodeKey(node: ManualNode): string {
-  // Identity for the expanded recipe stays stable when NQ/HQ is toggled.
-  return String(node.itemId)
+function flattenNodes(nodes: readonly ManualNode[]): ManualNode[] {
+  const result: ManualNode[] = []
+  const visit = (node: ManualNode) => {
+    result.push(node)
+    for (const child of node.children) {
+      visit(child)
+    }
+  }
+  for (const node of nodes) {
+    visit(node)
+  }
+  return result
 }
 
 export function ManualPanel() {
@@ -333,8 +258,6 @@ export function ManualPanel() {
   const dirty = usePlannerStore((store) => store.dirty)
   const calculate = usePlannerStore((store) => store.calculate)
   const calculating = status === 'loading' || isRefreshing || solverProgress !== null
-  // Children keep the one-open-at-a-time behaviour.
-  const [expandedChildKey, setExpandedChildKey] = useState<string | null>(null)
 
   // Icons the solver already knows: avoids one refetch per item per row.
   const knownIcons = useMemo(() => {
@@ -359,10 +282,8 @@ export function ManualPanel() {
   )
   const tree = useMemo(
     () =>
-      pricingSource
-        ? buildManualTree(pricingSource, plan, targets, qualityOverrides, manualChoices)
-        : [],
-    [pricingSource, plan, targets, qualityOverrides, manualChoices],
+      pricingSource ? buildManualTree(pricingSource, targets, qualityOverrides, manualChoices) : [],
+    [pricingSource, targets, qualityOverrides, manualChoices],
   )
 
   // Physical DCs reachable from the home world (ADR 0008); undefined on old servers.
@@ -427,7 +348,7 @@ export function ManualPanel() {
   ])
 
   const icons = useItemIcons(
-    tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)]),
+    flattenNodes(tree).map((node) => node.itemId),
     knownIcons,
   )
 
@@ -436,9 +357,11 @@ export function ManualPanel() {
   }
 
   const targetIds = new Set(targets.map((target) => target.itemId))
-  const visibleChildIds = new Set(
-    tree.flatMap((node) => node.children.map((child) => child.itemId)),
-  )
+  const fixedCount = new Set(
+    flattenNodes(tree)
+      .filter((node) => node.craftable && node.mode !== 'AUTO')
+      .map((node) => node.itemId),
+  ).size
 
   const reset = () => {
     for (const target of targets) {
@@ -447,9 +370,6 @@ export function ManualPanel() {
     clearManualChoices()
     setManualVariant('optimal')
   }
-
-  const toggleChildDetails = (key: string) =>
-    setExpandedChildKey((current) => (current === key ? null : key))
 
   // Non-craftable nodes are announced by the row badge instead; only the
   // HQ-specific warning needs a note of its own.
@@ -460,6 +380,77 @@ export function ManualPanel() {
 
   const variantLabel =
     manualVariant === 'optimal' ? t('manual.minTotal') : t('manual.unitTotal')
+
+  function renderNode(node: ManualNode, depth: number, path: string): ReactNode {
+    const isTargetRow = depth === 0
+    const isAlsoTarget = !isTargetRow && targetIds.has(node.itemId)
+    const canToggleQuality =
+      !isTargetRow && Boolean(itemInfo.get(node.itemId)?.canBeHq) && !targetIds.has(node.itemId)
+    const recipe =
+      node.children.length > 0 ? findRecipe(pricingSource!, node.itemId, node.hq) : undefined
+    const runs = recipe
+      ? Math.ceil(node.requiredQuantity / Math.max(1, recipe.yield))
+      : 0
+    const price = prices.get(manualSkuKey(node.itemId, node.hq))
+
+    return (
+      <>
+        <ManualRow
+          mode={node.mode}
+          craftable={node.craftable}
+          label={node.name}
+          kind={isTargetRow ? 'target' : 'child'}
+          depth={depth}
+          icon={icons.get(node.itemId)}
+          iconSize={isTargetRow ? 48 : 42}
+          hq={node.hq}
+          name={node.name}
+          quantity={node.requiredQuantity}
+          price={price}
+          variant={manualVariant}
+          disabled={isAlsoTarget}
+          qualityEditable={canToggleQuality}
+          onQualityChange={(next) => setQualityOverride(node.itemId, next)}
+          onChange={(mode) => {
+            if (isTargetRow) {
+              setLock(node.itemId, mode)
+            } else {
+              setManualChoice(node.itemId, mode)
+            }
+          }}
+        />
+        {isAlsoTarget ? <p className={styles.note}>{t('manual.alsoTarget')}</p> : null}
+        {notice(node)}
+        {node.children.length > 0 && recipe ? (
+          <div className={styles.recipeBlock} data-depth={depth + 1}>
+            <div className={styles.recipeMeta}>
+              <span className={styles.recipeTitle}>
+                {t('manual.recipeTitle', { name: node.name })}
+              </span>
+              <span className={styles.recipeMetaText}>
+                {t('manual.recipeMeta', { yield: recipe.yield, runs })}
+              </span>
+            </div>
+            <ul className={styles.children} data-depth={depth + 1}>
+              {node.children.map((child, index) => {
+                const childPath = `${path}/${index}:${child.itemId}`
+                return (
+                  <li
+                    key={childPath}
+                    className={styles.child}
+                    data-depth={depth + 1}
+                    data-nested="true"
+                  >
+                    {renderNode(child, depth + 1, childPath)}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ) : null}
+      </>
+    )
+  }
 
   return (
     <section className={`card ${styles.panel}`} aria-labelledby="manual-title">
@@ -474,8 +465,12 @@ export function ManualPanel() {
               ? t('manual.routeHint', { worlds: plan.worlds.join(', ') })
               : t('manual.estimateHint')}
           </p>
+          <p className={styles.autoHint}>{t('manual.autoHint')}</p>
         </div>
         <div className={styles.headControls}>
+          <span className={styles.fixedCount}>
+            {t('manual.fixedCount', { count: fixedCount })}
+          </span>
           <details className={styles.basis}>
             <summary className={styles.basisSummary}>
               {t('manual.variant')}: {variantLabel}
@@ -536,100 +531,11 @@ export function ManualPanel() {
       ) : null}
 
       <ul className={styles.list}>
-        {tree.map((node) => {
-          const price = prices.get(manualSkuKey(node.itemId, node.hq))
-          const key = nodeKey(node)
-          return (
-            <li key={key} className={styles.target}>
-              <ManualRow
-                mode={node.mode}
-                craftable={node.craftable}
-                label={node.name}
-                kind="target"
-                icon={icons.get(node.itemId)}
-                iconSize={48}
-                hq={node.hq}
-                name={node.name}
-                quantity={node.requiredQuantity}
-                price={price}
-                variant={manualVariant}
-                onChange={(mode) => setLock(node.itemId, mode)}
-              />
-              {notice(node)}
-
-              {node.mode === 'CRAFT' && node.children.length > 0 ? (
-                <ul className={styles.children}>
-                  {node.children.map((child, index) => {
-                    const childPrice = prices.get(manualSkuKey(child.itemId, child.hq))
-                    const childIsTarget = targetIds.has(child.itemId)
-                    const childKey = `${key}:child:${index}:${nodeKey(child)}`
-                    const childDetailsId = `manual-recipe-${childKey}`
-                    const childRecipe = findRecipe(
-                      pricingSource,
-                      child.itemId,
-                      child.hq,
-                      plan ?? undefined,
-                    )
-                    const childHasRecipe = child.mode === 'CRAFT' && childRecipe !== undefined
-                    const childExpanded = expandedChildKey === childKey && childHasRecipe
-                    const childHqCapable = itemInfo.get(child.itemId)?.canBeHq ?? false
-                    return (
-                      <li key={childKey} className={styles.child}>
-                        <ManualRow
-                          mode={child.mode}
-                          craftable={child.craftable}
-                          label={child.name}
-                          kind="child"
-                          icon={icons.get(child.itemId)}
-                          iconSize={42}
-                          hq={child.hq}
-                          name={child.name}
-                          quantity={child.requiredQuantity}
-                          price={childPrice}
-                          variant={manualVariant}
-                          disabled={childIsTarget}
-                          qualityEditable={childHqCapable && !childIsTarget}
-                          onQualityChange={(next) =>
-                            setQualityOverride(child.itemId, next)
-                          }
-                          hasRecipe={childHasRecipe}
-                          expanded={childExpanded}
-                          detailsId={childDetailsId}
-                          onToggleDetails={() => toggleChildDetails(childKey)}
-                          onChange={(mode) => {
-                            setManualChoice(child.itemId, mode)
-                            if (mode === 'BUY') {
-                              setExpandedChildKey((current) =>
-                                current === childKey ? null : current,
-                              )
-                            }
-                          }}
-                        />
-                        {childIsTarget ? (
-                          <p className={styles.note}>{t('manual.alsoTarget')}</p>
-                        ) : null}
-                        {notice(child)}
-                        {childExpanded && childRecipe ? (
-                          <RecipeDetails
-                            id={childDetailsId}
-                            recipe={childRecipe}
-                            requiredQuantity={child.requiredQuantity}
-                            ownerName={child.name}
-                            nested
-                            itemInfo={itemInfo}
-                            visibleChildIds={visibleChildIds}
-                            qualityOverrides={qualityOverrides}
-                            onQualityChange={setQualityOverride}
-                          />
-                        ) : null}
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : null}
-            </li>
-          )
-        })}
+        {tree.map((node, index) => (
+          <li key={`${node.itemId}-${index}`} className={styles.target}>
+            {renderNode(node, 0, `${node.itemId}-${index}`)}
+          </li>
+        ))}
       </ul>
     </section>
   )

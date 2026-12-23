@@ -111,6 +111,7 @@ describe('planner persistence', () => {
     state.setMaxMoves(5)
     state.setIncludeVendors(false)
     state.setManualChoice(200, 'BUY')
+    state.setManualChoice(300, 'CRAFT')
     state.setManualVariant('unit')
     first.usePlannerStore.setState({
       craftStrategy: 'MANUAL',
@@ -147,7 +148,7 @@ describe('planner persistence', () => {
     expect(restored.maxMoves).toBe(5)
     expect(restored.includeVendors).toBe(false)
     expect(restored.craftStrategy).toBe('MANUAL')
-    expect(restored.manualChoices).toEqual({ 200: 'BUY' })
+    expect(restored.manualChoices).toEqual({ 200: 'BUY', 300: 'CRAFT' })
     expect(restored.manualVariant).toBe('unit')
     expect(restored.plans).toEqual([plan])
     expect(restored.pricesAsOf).toBe('2026-11-29T00:00:00.000Z')
@@ -169,6 +170,32 @@ describe('planner persistence', () => {
     expect(restored.error).toBeNull()
     expect(restored.solverProgress).toBeNull()
     expect(restored.itemsUnavailable).toBeNull()
+  })
+
+  it('drops AUTO and invalid persisted manual choices', async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          manualChoices: {
+            200: 'BUY',
+            300: 'CRAFT',
+            400: 'AUTO',
+            401: 'CRAFT',
+            bad: 'BUY',
+          },
+          plans: [],
+        },
+        version: 1,
+      }),
+    )
+    const { usePlannerStore } = await loadStore()
+
+    expect(usePlannerStore.getState().manualChoices).toEqual({
+      200: 'BUY',
+      300: 'CRAFT',
+      401: 'CRAFT',
+    })
   })
 
   it('derives idle status when persisted without plans', async () => {

@@ -15,12 +15,10 @@ import type {
   UnavailableItem,
 } from '../api/types'
 import {
-  applyManualSeed,
-  collectManualItemIds,
-  findRecipe,
-  seedManualChoices,
-  type ManualMode,
-  type ManualSeed,
+  buildManualLocks,
+  stabilizeManualRecipes,
+  type ManualChoiceMode,
+  type ManualChoices,
   type ManualVariant,
 } from '../lib/manual'
 import { getHomeWorlds } from '../lib/worlds'
@@ -115,7 +113,7 @@ interface PlannerState {
    * Fetching it with `locks: {}` keeps buy prices even for CRAFT-locked nodes.
    */
   pricingModel: PlanModelResponse | null
-  manualChoices: Record<number, ManualMode>
+  manualChoices: ManualChoices
   /** UI-only price basis for MANUAL; never sent to the server. */
   manualVariant: ManualVariant
 
@@ -153,7 +151,7 @@ interface PlannerState {
   setCraftStrategy: (strategy: UiCraftStrategy) => void
   setQualityOverride: (itemId: number, hq: boolean) => void
   clearQualityOverrides: () => void
-  setManualChoice: (itemId: number, mode: ManualMode) => void
+  setManualChoice: (itemId: number, mode: ManualChoiceMode) => void
   clearManualChoices: () => void
   setManualVariant: (variant: ManualVariant) => void
   dismissItemsUnavailable: () => void
@@ -203,11 +201,10 @@ export interface PlanRequestInput {
   maxMoves: number
   includeVendors: boolean
   craftStrategy: UiCraftStrategy
-  manualChoices: Record<number, ManualMode>
+  manualChoices: ManualChoices
   qualityOverrides: Record<number, Quality>
-  /** Used to drop stale choices for items outside the current manual tree. */
+  /** Full model used to build recursive manual locks. */
   model?: PlanModelResponse | null
-  plan?: PlanOption | null
   refresh?: boolean
   allowCraftFallback?: boolean
 }
@@ -225,18 +222,35 @@ export function buildPlanRequest(input: PlanRequestInput): PlanRequest {
   }
 
   if (input.craftStrategy === 'MANUAL') {
-    const targetIds = new Set(input.targets.map((target) => target.itemId))
-    // Only merge choices that still belong to the displayed tree; otherwise a
-    // removed or now-bought target would leak its old subcraft locks.
-    const allowed = input.model
-      ? collectManualItemIds(input.model, input.plan ?? null, input.targets)
-      : targetIds
-    for (const [itemId, mode] of Object.entries(input.manualChoices)) {
-      const id = Number(itemId)
-      if (targetIds.has(id) || !allowed.has(id)) {
-        continue
+    if (input.model) {
+      const manualLocks = buildManualLocks(
+        input.model,
+        input.targets,
+        input.qualityOverrides,
+        input.manualChoices,
+      )
+      for (const [itemId, mode] of Object.entries(manualLocks)) {
+        locks[itemId] = mode
       }
-      locks[itemId] = mode
+    } else {
+      // Pre-plan pricing failure: forward fixed choices and let the server
+      // ignore any ids outside its tree. Target locks still win below.
+      const targetIds = new Set(input.targets.map((target) => target.itemId))
+      for (const [itemId, choice] of Object.entries(input.manualChoices)) {
+        if (choice !== 'BUY' && choice !== 'CRAFT') {
+          continue
+        }
+        const id = Number(itemId)
+        if (targetIds.has(id)) {
+          continue
+        }
+        locks[itemId] = choice
+      }
+    }
+    for (const target of input.targets) {
+      if (target.lock !== 'AUTO') {
+        locks[String(target.itemId)] = target.lock
+      }
     }
   }
 
@@ -375,42 +389,6 @@ function materialState(
   return { materialOptions, qualityOverrides }
 }
 
-/**
- * Pre-plan defaults for MANUAL: AUTO targets with a recipe start as CRAFT, and
- * their craftable direct ingredients start as BUY, matching the tree defaults.
- */
-function defaultManualSeed(
-  model: PlanModelResponse,
-  targets: readonly Target[],
-  qualityOverrides: Record<number, Quality>,
-): ManualSeed {
-  const targetIds = new Set(targets.map((target) => target.itemId))
-  const targetLocks: Record<number, ManualMode> = {}
-  const choices: Record<number, ManualMode> = {}
-  for (const target of targets) {
-    const recipe = findRecipe(model, target.itemId, target.quality === 'HQ')
-    if (!recipe) {
-      continue
-    }
-    if (target.lock === 'AUTO') {
-      targetLocks[target.itemId] = 'CRAFT'
-    }
-    if (target.lock === 'BUY') {
-      continue
-    }
-    for (const ingredient of recipe.ingredients) {
-      if (targetIds.has(ingredient.itemId)) {
-        continue
-      }
-      const subHq = qualityOverrides[ingredient.itemId] === 'HQ'
-      if (findRecipe(model, ingredient.itemId, subHq)) {
-        choices[ingredient.itemId] = 'BUY'
-      }
-    }
-  }
-  return { targetLocks, choices }
-}
-
 const STORAGE_KEY = 'ffxiv-market.planner'
 
 // localStorage can throw (quota, private mode) or hold malformed JSON; neither
@@ -479,6 +457,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+// Persisted data may hold legacy values; keep only fixed BUY/CRAFT choices.
+function sanitizeManualChoices(value: unknown): ManualChoices {
+  if (!isRecord(value)) {
+    return {}
+  }
+  const choices: ManualChoices = {}
+  for (const [rawId, mode] of Object.entries(value)) {
+    const itemId = Number(rawId)
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      continue
+    }
+    if (mode !== 'BUY' && mode !== 'CRAFT') {
+      continue
+    }
+    choices[itemId] = mode
+  }
+  return choices
+}
+
 function mergePersisted(persisted: unknown, current: PlannerState): PlannerState {
   if (!isRecord(persisted)) {
     return current
@@ -519,10 +516,9 @@ function mergePersisted(persisted: unknown, current: PlannerState): PlannerState
       persisted.qualityOverrides,
       current.qualityOverrides,
     ),
-    manualChoices: record<Record<number, ManualMode>>(
-      persisted.manualChoices,
-      current.manualChoices,
-    ),
+    manualChoices: isRecord(persisted.manualChoices)
+      ? sanitizeManualChoices(persisted.manualChoices)
+      : current.manualChoices,
     manualVariant: oneOf(persisted.manualVariant, ['optimal', 'unit'] as const, current.manualVariant),
     plans,
     pricesAsOf: nullable<string | null>(
@@ -604,19 +600,9 @@ export const usePlannerStore = create<PlannerState>()(
       })
       const fetched = await fetchPlanModel(body)
       if (token === pricingGeneration) {
-        const latest = get()
-        if (
-          latest.craftStrategy === 'MANUAL' &&
-          latest.plans.length === 0 &&
-          latest.targets.length > 0
-        ) {
-          const seed = defaultManualSeed(fetched, latest.targets, latest.qualityOverrides)
-          const seeded = applyManualSeed(latest.targets, latest.manualChoices, seed)
-          set({ pricingModel: fetched, ...seeded })
-        } else {
-          // Read-only: never touches plans/model/resultStrategy or the solver.
-          set({ pricingModel: fetched })
-        }
+        // Read-only: never touches targets, choices, plans/model/resultStrategy
+        // or the solver.
+        set({ pricingModel: fetched })
       }
     } catch {
       if (token === pricingGeneration) {
@@ -628,24 +614,6 @@ export const usePlannerStore = create<PlannerState>()(
         pricingInFlight = false
       }
     }
-  }
-
-  /**
-   * Materialises the current plan's modes into the store after a MANUAL solve.
-   * Only AUTO targets receive a lock and existing subcraft choices always win,
-   * so a later Pareto switch does not rewrite the user's/initial choices.
-   */
-  const manualSeedPatch = (
-    model: PlanModelResponse,
-    plans: PlanOption[],
-  ): Partial<Pick<PlannerState, 'targets' | 'manualChoices'>> => {
-    const state = get()
-    const plan = plans[0]
-    if (state.craftStrategy !== 'MANUAL' || !plan) {
-      return {}
-    }
-    const seed = seedManualChoices(model, plan, state.targets, state.qualityOverrides)
-    return applyManualSeed(state.targets, state.manualChoices, seed)
   }
 
   return {
@@ -741,11 +709,13 @@ export const usePlannerStore = create<PlannerState>()(
       ],
       model: null,
       pricingModel: null,
-      manualChoices: {},
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
+    if (state.craftStrategy === 'MANUAL') {
+      void refreshPricingModel()
+    }
   },
 
   removeTarget: (itemId) => {
@@ -780,16 +750,18 @@ export const usePlannerStore = create<PlannerState>()(
       cancelPricingRefresh()
       return
     }
+    cancelPricingRefresh()
     set({
       targets,
       model: null,
       pricingModel: null,
-      manualChoices: {},
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
     })
-    cancelPricingRefresh()
+    if (state.craftStrategy === 'MANUAL') {
+      void refreshPricingModel()
+    }
   },
 
   setQuantity: (itemId, quantity) => {
@@ -837,9 +809,14 @@ export const usePlannerStore = create<PlannerState>()(
     cancelPricingRefresh()
     set({
       homeWorldId: worldId,
+      model: null,
+      pricingModel: null,
       dirty: state.plans.length > 0,
       stale: false,
     })
+    if (state.craftStrategy === 'MANUAL' && state.targets.length > 0) {
+      void refreshPricingModel()
+    }
   },
 
   setMaxMoves: (moves) => {
@@ -900,31 +877,9 @@ export const usePlannerStore = create<PlannerState>()(
       savedTargetLocks = saved
     }
 
-    const model = state.model
-    let targets = state.targets
-    let manualChoices = state.manualChoices
-    const canSeed = model !== null && state.plans.length > 0
-
-    if (model && canSeed) {
-      const plan = state.plans[state.selectedPlan] ?? state.plans[0]
-      const seed = seedManualChoices(
-        model,
-        plan,
-        state.targets,
-        state.qualityOverrides,
-      )
-      targets = state.targets.map((target) => {
-        const lock = seed.targetLocks[target.itemId]
-        return lock ? { ...target, lock } : target
-      })
-      manualChoices = { ...state.manualChoices, ...seed.choices }
-    }
-
     set({
       craftStrategy,
-      targets,
       pricingModel: null,
-      manualChoices,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -966,8 +921,14 @@ export const usePlannerStore = create<PlannerState>()(
 
   setManualChoice: (itemId, mode) => {
     const state = get()
+    const manualChoices = { ...state.manualChoices }
+    if (mode === 'AUTO') {
+      delete manualChoices[itemId]
+    } else {
+      manualChoices[itemId] = mode
+    }
     set({
-      manualChoices: { ...state.manualChoices, [itemId]: mode },
+      manualChoices,
       dirty: state.plans.length > 0,
       stale: false,
       itemsUnavailable: null,
@@ -1040,8 +1001,7 @@ export const usePlannerStore = create<PlannerState>()(
       craftStrategy: uiStrategy,
       manualChoices: state.manualChoices,
       qualityOverrides: state.qualityOverrides,
-      model: state.model ?? state.pricingModel,
-      plan: state.plans[state.selectedPlan] ?? state.plans[0] ?? null,
+      model: state.pricingModel ?? state.model,
       refresh: options?.refresh ?? false,
       allowCraftFallback: options?.allowCraftFallback ?? false,
     })
@@ -1061,7 +1021,8 @@ export const usePlannerStore = create<PlannerState>()(
     })
 
     try {
-      const model = await fetchPlanModel(body, controller.signal)
+      const fetched = await fetchPlanModel(body, controller.signal)
+      const model = uiStrategy === 'MANUAL' ? stabilizeManualRecipes(fetched) : fetched
 
       set({ ...materialState(model, get().qualityOverrides), model })
 
@@ -1072,7 +1033,6 @@ export const usePlannerStore = create<PlannerState>()(
         cachedResult.plans.length > 0
       ) {
         set({
-          ...manualSeedPatch(model, cachedResult.plans),
           plans: cachedResult.plans,
           pricesAsOf: cachedResult.pricesAsOf,
           marketDataAsOf: cachedResult.marketDataAsOf,
@@ -1130,7 +1090,6 @@ export const usePlannerStore = create<PlannerState>()(
       }
 
       set({
-        ...manualSeedPatch(model, outcome.plans),
         plans: outcome.plans,
         pricesAsOf: model.pricesAsOf,
         marketDataAsOf: model.marketDataAsOf ?? null,

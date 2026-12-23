@@ -21,6 +21,8 @@ interface ErrorNoticeProps {
   maxRunsPerRecipe: number
   onRetry: () => void
   onRaiseLimit: (moves: number) => void
+  manualFixedHint?: string | null
+  onClearFixed?: () => void
 }
 
 function ErrorNotice({
@@ -29,6 +31,8 @@ function ErrorNotice({
   maxRunsPerRecipe,
   onRetry,
   onRaiseLimit,
+  manualFixedHint,
+  onClearFixed,
 }: ErrorNoticeProps) {
   const { t } = useTranslation()
   const current = error.maxMoves ?? 0
@@ -46,6 +50,7 @@ function ErrorNotice({
             {t('errors.infeasibleRunsHint', { runs: maxRunsPerRecipe })}
           </p>
         ) : null}
+        {manualFixedHint ? <p className={styles.errorHint}>{manualFixedHint}</p> : null}
         {error.detail ? (
           <details className={styles.details}>
             <summary>{t('errors.detail')}</summary>
@@ -60,6 +65,11 @@ function ErrorNotice({
               onClick={() => onRaiseLimit(nextLimit)}
             >
               {t('errors.infeasibleAction', { moves: nextLimit })}
+            </button>
+          ) : null}
+          {onClearFixed ? (
+            <button type="button" className="btn btnPrimary" onClick={onClearFixed}>
+              {t('errors.clearFixedAndRetry')}
             </button>
           ) : null}
           <button type="button" className="btn" onClick={onRetry}>
@@ -97,7 +107,11 @@ export function ResultsPanel() {
   const solverTruncated = usePlannerStore((store) => store.solverTruncated)
   const craftStrategy = usePlannerStore((store) => store.craftStrategy)
   const model = usePlannerStore((store) => store.model)
+  const pricingModel = usePlannerStore((store) => store.pricingModel)
   const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
+  const manualChoices = usePlannerStore((store) => store.manualChoices)
+  const setLock = usePlannerStore((store) => store.setLock)
+  const clearManualChoices = usePlannerStore((store) => store.clearManualChoices)
   const materialOptions = usePlannerStore((store) => store.materialOptions)
   const setTargetQuality = usePlannerStore((store) => store.setTargetQuality)
   const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
@@ -125,6 +139,20 @@ export function ResultsPanel() {
       void calculate({ allowCraftFallback: true })
     }
   }
+
+  const manualFixed =
+    craftStrategy === 'MANUAL' &&
+    (targets.some((target) => target.lock !== 'AUTO') ||
+      Object.values(manualChoices).some((mode) => mode !== 'AUTO'))
+  const clearManualFixed = () => {
+    for (const target of targets) {
+      setLock(target.itemId, 'AUTO')
+    }
+    clearManualChoices()
+    void calculate()
+  }
+  const manualFixedHint =
+    error?.kind === 'infeasible' && manualFixed ? t('errors.infeasibleLocksHint') : null
 
   const noHqItems = itemsUnavailable?.items.filter((item) => item.reason === 'NO_HQ_LISTINGS') ?? []
   const useNq = () => {
@@ -206,6 +234,8 @@ export function ResultsPanel() {
               setMaxMoves(moves)
               void calculate()
             }}
+            manualFixedHint={manualFixedHint}
+            onClearFixed={manualFixedHint ? clearManualFixed : undefined}
           />
         </div>
       </section>
@@ -279,10 +309,12 @@ export function ResultsPanel() {
             setMaxMoves(moves)
             void calculate()
           }}
+          manualFixedHint={manualFixedHint}
+          onClearFixed={manualFixedHint ? clearManualFixed : undefined}
         />
       ) : null}
 
-      {dirty && !(craftStrategy === 'MANUAL' && model) ? (
+      {dirty && !(craftStrategy === 'MANUAL' && (pricingModel ?? model)) ? (
         <p className={styles.dirty}>{t('settings.dirty')}</p>
       ) : null}
 
@@ -300,7 +332,7 @@ export function ResultsPanel() {
       {/* HQ-materials strip: wide tile row above the Pareto/plan grid. */}
       {materialOptions.length > 0 ? <HqMaterialsPanel /> : null}
 
-      {craftStrategy === 'MANUAL' && model ? <ManualPanel /> : null}
+      {craftStrategy === 'MANUAL' ? <ManualPanel /> : null}
 
       <div className={styles.grid}>
         <ParetoList plans={plans} selected={selectedPlan} onSelect={selectPlan} />

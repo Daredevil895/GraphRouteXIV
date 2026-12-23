@@ -308,15 +308,39 @@ describe('planner store bought checklist', () => {
 })
 
 describe('planner store manual choices', () => {
-  it('keeps manual choices by itemId and clears them when targets change', () => {
+  it('keeps manual choices by itemId and preserves them when targets are added', () => {
     usePlannerStore.getState().setManualChoice(200, 'BUY')
     expect(usePlannerStore.getState().manualChoices[200]).toBe('BUY')
 
     usePlannerStore.getState().setManualChoice(300, 'CRAFT')
     expect(usePlannerStore.getState().manualChoices[300]).toBe('CRAFT')
 
+    usePlannerStore.getState().setManualChoice(300, 'AUTO')
+    expect(usePlannerStore.getState().manualChoices).toEqual({ 200: 'BUY' })
+
     usePlannerStore.getState().addTarget(item)
-    expect(usePlannerStore.getState().manualChoices).toEqual({})
+    expect(usePlannerStore.getState().manualChoices).toEqual({ 200: 'BUY' })
+  })
+
+  it('keeps choices for remaining targets and clears them with the last target', () => {
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }, { ...manualTarget, itemId: 101, name: 'Other' }],
+      manualChoices: { 200: 'BUY', 300: 'CRAFT' },
+      model: manualModel(),
+      pricingModel: manualModel(),
+    })
+
+    usePlannerStore.getState().removeTarget(100)
+    let state = usePlannerStore.getState()
+    expect(state.targets.map((target) => target.itemId)).toEqual([101])
+    expect(state.manualChoices).toEqual({ 200: 'BUY', 300: 'CRAFT' })
+    expect(state.model).toBeNull()
+    expect(state.pricingModel).toBeNull()
+
+    usePlannerStore.getState().removeTarget(101)
+    state = usePlannerStore.getState()
+    expect(state.targets).toEqual([])
+    expect(state.manualChoices).toEqual({})
   })
 
   it('sends AUTO for MANUAL and merges choices into locks', () => {
@@ -329,7 +353,6 @@ describe('planner store manual choices', () => {
       manualChoices: { 200: 'BUY', 300: 'CRAFT', 100: 'BUY' },
       qualityOverrides: {},
       model: manualModel(),
-      plan: manualPlan,
     })
 
     expect(request.craftStrategy).toBe('AUTO')
@@ -372,7 +395,6 @@ describe('planner store manual choices', () => {
       manualChoices: { 200: 'BUY', 300: 'BUY' },
       qualityOverrides: {},
       model,
-      plan: manualPlan,
     })
 
     // The server has no MANUAL enum: the strategy downgrades to AUTO.
@@ -403,7 +425,6 @@ describe('planner store manual choices', () => {
       manualChoices: { 200: 'CRAFT' },
       qualityOverrides: {},
       model: manualModel(),
-      plan: manualPlan,
     })
 
     expect(pricing.locks).toEqual({})
@@ -413,7 +434,7 @@ describe('planner store manual choices', () => {
     expect(solve.locks).toEqual({ 100: 'CRAFT', 200: 'CRAFT' })
   })
 
-  it('drops manual choices for items excluded by a bought target', () => {
+  it('keeps reachable choices below a BUY target from the full tree', () => {
     const request = buildPlanRequest({
       homeWorldId: 39,
       targets: [{ ...manualTarget, lock: 'BUY' }],
@@ -423,12 +444,103 @@ describe('planner store manual choices', () => {
       manualChoices: { 200: 'CRAFT', 300: 'BUY' },
       qualityOverrides: {},
       model: manualModel(),
-      plan: manualPlan,
     })
 
-    expect(request.locks).toEqual({ 100: 'BUY' })
-    expect(request.locks?.['200']).toBeUndefined()
-    expect(request.locks?.['300']).toBeUndefined()
+    expect(request.locks).toEqual({ 100: 'BUY', 200: 'CRAFT', 300: 'BUY' })
+  })
+
+  it('builds recursive locks from the full model and ignores stale or impossible choices', () => {
+    const base = manualModel()
+    const model: PlanModelResponse = {
+      ...base,
+      items: [
+        ...base.items,
+        { itemId: 400, name: 'Deep', canBeHq: true },
+        { itemId: 500, name: 'Raw Deep', canBeHq: true },
+      ],
+      recipes: [
+        base.recipes[0],
+        {
+          id: 4,
+          resultItemId: 200,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 400, amount: 1 }],
+        },
+        base.recipes[2],
+        {
+          id: 5,
+          resultItemId: 400,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 500, amount: 1 }],
+        },
+      ],
+    }
+    const request = buildPlanRequest({
+      homeWorldId: 39,
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      maxMoves: 8,
+      includeVendors: true,
+      craftStrategy: 'MANUAL',
+      manualChoices: {
+        100: 'BUY',
+        200: 'CRAFT',
+        400: 'BUY',
+        500: 'CRAFT',
+        999: 'CRAFT',
+      },
+      qualityOverrides: {},
+      model,
+    })
+
+    // Target lock wins, level 3+ choices are reachable, raw/stale CRAFT skipped.
+    expect(request.locks).toEqual({ 100: 'CRAFT', 200: 'CRAFT', 400: 'BUY' })
+  })
+
+  it('skips a CRAFT choice when an HQ occurrence has no HQ-capable recipe', () => {
+    const model: PlanModelResponse = {
+      ...manualModel(),
+      items: [...manualModel().items, { itemId: 600, name: 'No HQ Sub', canBeHq: true }],
+      recipes: [
+        {
+          id: 4,
+          resultItemId: 100,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 600, amount: 1 }],
+        },
+        { id: 5, resultItemId: 600, yield: 1, canHq: false, ingredients: [] },
+      ],
+    }
+    const request = buildPlanRequest({
+      homeWorldId: 39,
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      maxMoves: 8,
+      includeVendors: true,
+      craftStrategy: 'MANUAL',
+      manualChoices: { 600: 'CRAFT' },
+      qualityOverrides: { 600: 'HQ' },
+      model,
+    })
+
+    expect(request.locks).toEqual({ 100: 'CRAFT' })
+  })
+
+  it('sends non-AUTO choices with target locks winning when the model is missing', () => {
+    const request = buildPlanRequest({
+      homeWorldId: 39,
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      maxMoves: 8,
+      includeVendors: true,
+      craftStrategy: 'MANUAL',
+      manualChoices: { 200: 'BUY', 300: 'CRAFT', 100: 'BUY', 400: 'AUTO' },
+      qualityOverrides: {},
+      model: null,
+    })
+
+    expect(request.craftStrategy).toBe('AUTO')
+    expect(request.locks).toEqual({ 100: 'CRAFT', 200: 'BUY', 300: 'CRAFT' })
   })
 
   it('keeps a BUY lock for a direct ingredient pruned from the model', () => {
@@ -448,7 +560,6 @@ describe('planner store manual choices', () => {
       manualChoices: { 200: 'BUY' },
       qualityOverrides: {},
       model,
-      plan: manualPlan,
     })
 
     expect(model.recipes.some((recipe) => recipe.resultItemId === 200)).toBe(false)
@@ -533,7 +644,7 @@ describe('planner store explicit recalculation', () => {
     })
   })
 
-  it('keeps pricingModel when quantity, quality, home world, max moves, vendors or quality overrides change', () => {
+  it('keeps pricingModel when quantity, quality, max moves, vendors or quality overrides change', () => {
     const model = manualModel()
     usePlannerStore.setState({
       model,
@@ -555,10 +666,6 @@ describe('planner store explicit recalculation', () => {
 
     store.setTargetQuality(manualTarget.itemId, 'HQ')
     expect(usePlannerStore.getState().targets[0].quality).toBe('HQ')
-    expect(usePlannerStore.getState().pricingModel).toBe(model)
-
-    store.setHomeWorld(42)
-    expect(usePlannerStore.getState().homeWorldId).toBe(42)
     expect(usePlannerStore.getState().pricingModel).toBe(model)
 
     store.setMaxMoves(4)
@@ -590,21 +697,70 @@ describe('planner store explicit recalculation', () => {
     usePlannerStore.setState({ homeWorldId: DEFAULT_HOME_WORLD_ID, includeVendors: true })
   })
 
-  it('clears pricingModel when the target set changes', () => {
+  it('clears models and refreshes pricing when the home world changes in MANUAL', async () => {
     const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
     usePlannerStore.setState({
       model,
       pricingModel: model,
+      plans: [manualPlan],
       targets: [{ ...manualTarget }],
       craftStrategy: 'MANUAL',
+      status: 'success',
+      dirty: false,
     })
 
-    usePlannerStore.getState().addTarget(item)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    usePlannerStore.getState().setHomeWorld(42)
+    let state = usePlannerStore.getState()
+    expect(state.homeWorldId).toBe(42)
+    expect(state.model).toBeNull()
+    expect(state.pricingModel).toBeNull()
+    expect(state.dirty).toBe(true)
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(fetchPlanModel).mock.calls[0][0].homeWorldId).toBe(42)
 
-    usePlannerStore.setState({ pricingModel: model })
-    usePlannerStore.getState().removeTarget(item.id)
-    expect(usePlannerStore.getState().pricingModel).toBeNull()
+    await vi.waitFor(() => {
+      expect(usePlannerStore.getState().pricingModel).toBe(model)
+    })
+    state = usePlannerStore.getState()
+    expect(state.homeWorldId).toBe(42)
+    expect(state.model).toBeNull()
+
+    // Restore settings the other tests assume.
+    usePlannerStore.setState({ homeWorldId: DEFAULT_HOME_WORLD_ID })
+  })
+
+  it('clears models and refreshes pricing when targets change in MANUAL', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    usePlannerStore.setState({
+      model,
+      pricingModel: model,
+      targets: [{ ...manualTarget }, { ...manualTarget, itemId: 101, name: 'Other' }],
+      craftStrategy: 'MANUAL',
+      manualChoices: { 200: 'BUY' },
+    })
+
+    usePlannerStore.getState().removeTarget(101)
+    let state = usePlannerStore.getState()
+    expect(state.model).toBeNull()
+    expect(state.pricingModel).toBeNull()
+    expect(state.manualChoices).toEqual({ 200: 'BUY' })
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(usePlannerStore.getState().pricingModel).toBe(model)
+    })
+
+    vi.mocked(fetchPlanModel).mockClear()
+    usePlannerStore.getState().addTarget(item)
+    state = usePlannerStore.getState()
+    expect(state.model).toBeNull()
+    expect(state.pricingModel).toBeNull()
+    expect(state.manualChoices).toEqual({ 200: 'BUY' })
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(usePlannerStore.getState().pricingModel).toBe(model)
+    })
   })
 
   it('cancels an in-flight model fetch and returns to idle without solving', async () => {
@@ -704,14 +860,15 @@ describe('planner store explicit recalculation', () => {
     expect(usePlannerStore.getState().solverTruncated).toBe(false)
   })
 
-  it('seeds MANUAL locks and fetches unlocked pricing once on entry, restores them on leave', async () => {
+  it('enters MANUAL without overwriting explicit locks or choices, and restores saved locks on leave', async () => {
     const model = manualModel()
     vi.mocked(fetchPlanModel).mockResolvedValue(model)
 
     usePlannerStore.setState({
       model,
       plans: [manualPlan],
-      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      targets: [{ ...manualTarget, lock: 'BUY' }],
+      manualChoices: { 300: 'BUY' },
       craftStrategy: 'AUTO',
       status: 'success',
     })
@@ -725,18 +882,48 @@ describe('planner store explicit recalculation', () => {
     expect(pricingBody.locks).toEqual({})
     expect(pricingBody.craftStrategy).toBe('AUTO')
     expect(pricingBody.refresh).toBe(false)
-    expect(usePlannerStore.getState().targets[0].lock).toBe('CRAFT')
+    expect(usePlannerStore.getState().targets[0].lock).toBe('BUY')
+    expect(usePlannerStore.getState().manualChoices).toEqual({ 300: 'BUY' })
 
     await vi.waitFor(() => {
       expect(usePlannerStore.getState().pricingModel).toBe(model)
     })
 
+    // Locks changed while MANUAL still restore the pre-MANUAL snapshot.
+    usePlannerStore.getState().setLock(manualTarget.itemId, 'AUTO')
     usePlannerStore.getState().setCraftStrategy('AUTO')
 
-    expect(usePlannerStore.getState().targets[0].lock).toBe('AUTO')
+    expect(usePlannerStore.getState().targets[0].lock).toBe('BUY')
     expect(usePlannerStore.getState().pricingModel).toBeNull()
+    expect(usePlannerStore.getState().manualChoices).toEqual({ 300: 'BUY' })
     expect(fetchPlanModel).toHaveBeenCalledTimes(1)
     expect(solveInWorker).not.toHaveBeenCalled()
+  })
+
+  it('does not seed an AUTO target lock or subcraft choices when entering MANUAL', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+
+    usePlannerStore.setState({
+      model,
+      plans: [manualPlan],
+      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      manualChoices: {},
+      craftStrategy: 'AUTO',
+      status: 'success',
+    })
+
+    usePlannerStore.getState().setCraftStrategy('MANUAL')
+    expect(usePlannerStore.getState().targets[0].lock).toBe('AUTO')
+    expect(usePlannerStore.getState().manualChoices).toEqual({})
+    expect(fetchPlanModel).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(usePlannerStore.getState().pricingModel).toBe(model)
+    })
+
+    usePlannerStore.getState().setCraftStrategy('AUTO')
+    expect(usePlannerStore.getState().targets[0].lock).toBe('AUTO')
+    expect(usePlannerStore.getState().pricingModel).toBeNull()
   })
 
   it('ignores a pricing response that arrives after leaving MANUAL', async () => {
@@ -813,7 +1000,7 @@ describe('planner store explicit recalculation', () => {
   })
 })
 
-describe('planner store MANUAL seeding after calculate', () => {
+describe('planner store MANUAL choices across calculate and Pareto plans', () => {
   const craftedSubPlan: PlanOption = {
     ...manualPlan,
     crafts: [
@@ -873,26 +1060,6 @@ describe('planner store MANUAL seeding after calculate', () => {
     ],
   }
 
-  const purchasedTargetPlan: PlanOption = {
-    ...manualPlan,
-    crafts: [],
-    purchases: [
-      {
-        worldId: 39,
-        world: 'Omega',
-        itemId: 100,
-        itemName: 'Target',
-        quantity: 1,
-        unitPrice: 50,
-        lineTotal: 50,
-        tax: 0,
-        totalWithTax: 50,
-        hq: false,
-        vendor: null,
-      },
-    ],
-  }
-
   function solveResult(plans: PlanOption[]): WorkerSolveResult {
     return {
       plans,
@@ -904,7 +1071,7 @@ describe('planner store MANUAL seeding after calculate', () => {
     }
   }
 
-  it('seeds target locks and subcraft choices from the returned plan', async () => {
+  it('does not seed target locks or choices from the returned plan after calculate', async () => {
     const model = manualModel()
     vi.mocked(fetchPlanModel).mockResolvedValue(model)
     vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
@@ -914,7 +1081,7 @@ describe('planner store MANUAL seeding after calculate', () => {
       plans: [],
       craftStrategy: 'MANUAL',
       status: 'idle',
-      maxMoves: 5,
+      maxMoves: 14,
       manualChoices: { 300: 'BUY' },
     })
 
@@ -922,14 +1089,48 @@ describe('planner store MANUAL seeding after calculate', () => {
 
     const state = usePlannerStore.getState()
     expect(state.plans).toEqual([craftedSubPlan])
-    // The AUTO target gets its lock from the plan.
-    expect(state.targets[0].lock).toBe('CRAFT')
-    // 200 is seeded from the plan; the explicit 300 choice is preserved.
-    expect(state.manualChoices).toEqual({ 200: 'CRAFT', 300: 'BUY' })
+    expect(state.targets[0].lock).toBe('AUTO')
+    expect(state.manualChoices).toEqual({ 300: 'BUY' })
     expect(solveInWorker).toHaveBeenCalledTimes(1)
+    const solveBody = vi.mocked(fetchPlanModel).mock.calls[0][0]
+    expect(solveBody.locks).toEqual({ 300: 'BUY' })
+
+    // finally triggers the unlocked pricing refresh for MANUAL.
+    await vi.waitFor(() => {
+      expect(fetchPlanModel).toHaveBeenCalledTimes(2)
+    })
+    expect(vi.mocked(fetchPlanModel).mock.calls[1][0].locks).toEqual({})
   })
 
-  it('keeps the seeded choices when the selected Pareto plan changes', async () => {
+  it('uses the full pricing model for calculate locks rather than the locked model', async () => {
+    const full = manualModel()
+    const pruned: PlanModelResponse = {
+      ...full,
+      recipes: full.recipes.filter((recipe) => recipe.resultItemId === 100),
+    }
+    vi.mocked(fetchPlanModel).mockResolvedValue(pruned)
+    vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      plans: [],
+      craftStrategy: 'MANUAL',
+      status: 'idle',
+      maxMoves: 15,
+      model: pruned,
+      pricingModel: full,
+      manualChoices: { 200: 'CRAFT' },
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    const solveBody = vi.mocked(fetchPlanModel).mock.calls[0][0]
+    expect(solveBody.locks).toEqual({ 100: 'CRAFT', 200: 'CRAFT' })
+    expect(usePlannerStore.getState().manualChoices).toEqual({ 200: 'CRAFT' })
+    expect(usePlannerStore.getState().targets[0].lock).toBe('CRAFT')
+  })
+
+  it('keeps explicit choices and locks when the selected Pareto plan changes', async () => {
     const model = manualModel()
     vi.mocked(fetchPlanModel).mockResolvedValue(model)
     vi.mocked(solveInWorker).mockResolvedValue(
@@ -937,65 +1138,117 @@ describe('planner store MANUAL seeding after calculate', () => {
     )
 
     usePlannerStore.setState({
-      targets: [{ ...manualTarget, lock: 'AUTO' }],
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
       plans: [],
       craftStrategy: 'MANUAL',
       status: 'idle',
-      maxMoves: 6,
-      manualChoices: {},
+      maxMoves: 16,
+      manualChoices: { 300: 'BUY' },
     })
 
     await usePlannerStore.getState().calculate()
 
-    const seededChoices = usePlannerStore.getState().manualChoices
-    const seededLock = usePlannerStore.getState().targets[0].lock
-    expect(seededChoices).toEqual({ 200: 'CRAFT', 300: 'CRAFT' })
-    expect(seededLock).toBe('CRAFT')
+    let state = usePlannerStore.getState()
+    expect(state.plans).toEqual([craftedSubPlan, purchasedSubPlan])
+    expect(state.targets[0].lock).toBe('CRAFT')
+    expect(state.manualChoices).toEqual({ 300: 'BUY' })
+    expect(state.dirty).toBe(false)
+    expect(state.selectedPlan).toBe(0)
 
     usePlannerStore.getState().selectPlan(1)
 
-    expect(usePlannerStore.getState().selectedPlan).toBe(1)
-    expect(usePlannerStore.getState().manualChoices).toEqual(seededChoices)
-    expect(usePlannerStore.getState().targets[0].lock).toBe(seededLock)
+    state = usePlannerStore.getState()
+    expect(state.selectedPlan).toBe(1)
+    expect(state.targets[0].lock).toBe('CRAFT')
+    expect(state.manualChoices).toEqual({ 300: 'BUY' })
+    expect(state.dirty).toBe(false)
   })
 
-  it('never overwrites an explicit target lock with the plan seed', async () => {
+  it('stabilizes multi-recipe models for MANUAL before storing and solving', async () => {
     const model = manualModel()
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    const extra = {
+      id: 99,
+      resultItemId: 100,
+      yield: 2,
+      canHq: true,
+      ingredients: [{ itemId: 300, amount: 1 }],
+    }
+    const multi: PlanModelResponse = { ...model, recipes: [...model.recipes, extra] }
+    vi.mocked(fetchPlanModel).mockResolvedValue(multi)
     vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
-
-    usePlannerStore.setState({
-      targets: [{ ...manualTarget, lock: 'BUY' }],
-      plans: [],
-      craftStrategy: 'MANUAL',
-      status: 'idle',
-      maxMoves: 7,
-      manualChoices: {},
-    })
-
-    await usePlannerStore.getState().calculate()
-
-    // The plan crafts 100, but the explicit BUY lock must survive.
-    expect(usePlannerStore.getState().targets[0].lock).toBe('BUY')
-  })
-
-  it('keeps an explicit CRAFT lock when the plan buys the target', async () => {
-    const model = manualModel()
-    vi.mocked(fetchPlanModel).mockResolvedValue(model)
-    vi.mocked(solveInWorker).mockResolvedValue(solveResult([purchasedTargetPlan]))
 
     usePlannerStore.setState({
       targets: [{ ...manualTarget, lock: 'CRAFT' }],
       plans: [],
       craftStrategy: 'MANUAL',
       status: 'idle',
-      maxMoves: 9,
+      maxMoves: 27,
       manualChoices: {},
     })
 
     await usePlannerStore.getState().calculate()
 
-    // The plan buys 100, but the explicit CRAFT lock must survive.
-    expect(usePlannerStore.getState().targets[0].lock).toBe('CRAFT')
+    const solvedModel = vi.mocked(solveInWorker).mock.calls[0][0]
+    expect(solvedModel.recipes.filter((recipe) => recipe.resultItemId === 100).map((r) => r.id)).toEqual([1])
+    expect(usePlannerStore.getState().model?.recipes.map((recipe) => recipe.id)).toEqual([1, 2, 3])
+  })
+
+  it('keeps all recipes untouched outside MANUAL', async () => {
+    const model = manualModel()
+    const extra = {
+      id: 99,
+      resultItemId: 100,
+      yield: 2,
+      canHq: true,
+      ingredients: [{ itemId: 300, amount: 1 }],
+    }
+    const multi: PlanModelResponse = { ...model, recipes: [...model.recipes, extra] }
+    vi.mocked(fetchPlanModel).mockResolvedValue(multi)
+    vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }],
+      plans: [],
+      craftStrategy: 'AUTO',
+      status: 'idle',
+      maxMoves: 28,
+    })
+
+    await usePlannerStore.getState().calculate()
+
+    expect(vi.mocked(solveInWorker).mock.calls[0][0].recipes.map((recipe) => recipe.id)).toEqual([
+      1, 2, 3, 99,
+    ])
+    expect(usePlannerStore.getState().model?.recipes).toHaveLength(4)
+  })
+
+  it('keeps explicit choices and locks across a quantity change and recalculation', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue(solveResult([craftedSubPlan]))
+
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget, lock: 'CRAFT' }],
+      plans: [manualPlan],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+      maxMoves: 17,
+      pricingModel: model,
+      manualChoices: { 200: 'BUY' },
+      dirty: false,
+    })
+
+    usePlannerStore.getState().setQuantity(manualTarget.itemId, 4)
+    expect(usePlannerStore.getState().manualChoices).toEqual({ 200: 'BUY' })
+    expect(usePlannerStore.getState().dirty).toBe(true)
+
+    await usePlannerStore.getState().calculate()
+
+    const state = usePlannerStore.getState()
+    expect(state.targets[0]).toMatchObject({ quantity: 4, lock: 'CRAFT' })
+    expect(state.manualChoices).toEqual({ 200: 'BUY' })
+    const solveBody = vi.mocked(fetchPlanModel).mock.calls[0][0]
+    expect(solveBody.locks).toEqual({ 100: 'CRAFT', 200: 'BUY' })
+    expect(solveBody.targets[0].quantity).toBe(4)
   })
 })

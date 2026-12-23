@@ -347,6 +347,35 @@ describe('priceCraft', () => {
     expect(result.optimal).toBeNull()
     expect(result.unit).toBeNull()
   })
+
+  it('uses the deterministic first HQ-capable recipe when multiple exist', () => {
+    const multi = model({
+      recipes: [
+        {
+          id: 1,
+          resultItemId: 100,
+          yield: 1,
+          canHq: false,
+          ingredients: [{ itemId: 200, amount: 1 }],
+        },
+        {
+          id: 2,
+          resultItemId: 100,
+          yield: 1,
+          canHq: true,
+          ingredients: [{ itemId: 300, amount: 1 }],
+        },
+      ],
+      lots: [lot(200, 1, 10, 1), lot(300, 1, 20, 1)],
+    })
+    const result = priceCraft(multi, 100, false, 1, {
+      includeVendors: false,
+      qualityOverrides: {},
+    })
+
+    expect(result.optimal?.total).toBe(20)
+    expect(result.optimal?.lots.map((entry) => entry.itemId)).toEqual([300])
+  })
 })
 
 describe('combineCraftVariant', () => {
@@ -426,6 +455,15 @@ describe('combineCraftVariant', () => {
 
     children[1].mode = 'BUY'
     expect(combineCraftVariant('optimal', children)?.total).toBe(400)
+  })
+
+  it('treats AUTO children as buy like BUY children', () => {
+    const result = combineCraftVariant('optimal', [
+      { mode: 'AUTO', requiredQuantity: 2, buy: buy(10, 2, 50), craft: craft(10, 2, 20, 15) },
+    ])
+
+    expect(result?.total).toBe(100)
+    expect(result?.lots.map((entry) => entry.itemId)).toEqual([10])
   })
 
   it('respects the selected mode when picking each child variant', () => {

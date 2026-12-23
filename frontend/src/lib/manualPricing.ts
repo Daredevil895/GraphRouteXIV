@@ -4,8 +4,19 @@ import type {
   PlanOption,
   Quality,
 } from '../api/types'
-import { findRecipe, type ManualMode, type ManualNode } from './manual'
-import { priceBuy, type BuyOptions, type PricedLot, type PriceMode, type PriceVariant } from './lots'
+import {
+  findRecipe,
+  type ManualChoiceMode,
+  type ManualChoices,
+  type ManualNode,
+} from './manual'
+import {
+  priceBuy,
+  type BuyOptions,
+  type PricedLot,
+  type PriceMode,
+  type PriceVariant,
+} from './lots'
 
 export interface ManualOptionPrice {
   total: number | null
@@ -25,7 +36,7 @@ export interface ManualPriceSet {
 export interface ManualRowPrice {
   itemId: number
   hq: boolean
-  /** Total required across every target/use sharing this SKU. */
+  /** Total pooled demand for this SKU, or the local row quantity when it has no pooled demand. */
   poolQuantity: number
   buy: ManualPriceSet
   craft: ManualPriceSet
@@ -50,6 +61,11 @@ interface InternalOption {
 interface InternalSet {
   optimal: InternalOption
   unit: InternalOption
+}
+
+interface CraftStep {
+  recipe: PlanModelRecipe
+  accountedRuns: number
 }
 
 function emptyOption(): InternalOption {
@@ -93,104 +109,132 @@ function publicSet(set: InternalSet | undefined): ManualPriceSet {
 }
 
 /**
- * Computes pooled manual prices for every visible SKU (targets and their direct
- * children). Demand is pooled across all targets and craft uses of the same
- * SKU, so a shared ingredient is priced once against its single total demand
- * and each consumer pays its share of that pool cost (total / poolQuantity).
+ * Computes pooled manual prices for every visible SKU at every tree depth.
  *
- * Buy pools are computed for every demanded key, including level-3 ingredients
- * that are never displayed. Craft previews for visible keys that are not
- * currently crafted price their otherwise-undemanded ingredients locally at
- * exactly the needed quantity; this is only a hypothetical estimate.
+ * Base demand starts from every target's requiredQuantity and propagates
+ * through visible rows fixed to CRAFT recursively (yield-aware, fixed point).
+ * AUTO and BUY rows stop base propagation; visible rows with zero base demand
+ * are priced locally at their own requiredQuantity. Craft previews for
+ * non-CRAFT rows evaluate a hypothetical scenario where that row is crafted,
+ * starting from its existing demand (or local quantity) and propagating any
+ * fixed CRAFT descendants. This keeps Buy/Craft option prices stable when the
+ * row's own mode is toggled.
  *
- * Route-aware sourcing: when `routeWorldIds` is present, each buy tries the
- * route-scoped lots first and falls back to the global eligible pool only when
- * the route has no offers for that variant; selected worlds outside the route
- * are reported via `newWorlds`.
+ * Route-aware sourcing: with a route, in-route market lots are tried without
+ * vendors first; each variant falls back to the global pool (including vendors
+ * when enabled). Selected worlds outside the route are reported as newWorlds.
  */
 export function computeManualRowPrices(input: {
   model: PlanModelResponse
-  plan: PlanOption | null
+  plan?: PlanOption | null
   tree: readonly ManualNode[]
   qualityOverrides: Record<number, Quality>
-  manualChoices: Record<number, ManualMode>
+  manualChoices: ManualChoices
   includeVendors: boolean
   allowedPhysicalDcs?: ReadonlySet<string>
   routeWorldIds?: ReadonlySet<number> | null
 }): Map<string, ManualRowPrice> {
   const {
     model,
-    plan,
     tree,
     qualityOverrides,
     includeVendors,
     allowedPhysicalDcs,
     routeWorldIds,
   } = input
-  // Tree nodes already carry resolved modes; manualChoices is kept for call-site symmetry.
+  // Trees carry resolved modes and recipe selection is deterministic; these
+  // inputs stay for call-site symmetry.
+  void input.plan
   void input.manualChoices
-  const recipePlan = plan ?? undefined
 
   const visible = new Map<string, SkuInfo>()
+  const modeByKey = new Map<string, ManualChoiceMode>()
+  const visibleQuantity = new Map<string, number>()
   const allInfo = new Map<string, SkuInfo>()
-  const modeByKey = new Map<string, ManualMode>()
-  const demand = new Map<string, number>()
-  const childKeys = new Set<string>()
   const infoFor = (itemId: number, hq: boolean): SkuInfo => ({ itemId, hq })
-
-  for (const target of tree) {
-    const key = manualSkuKey(target.itemId, target.hq)
-    const info = infoFor(target.itemId, target.hq)
-    visible.set(key, info)
-    allInfo.set(key, info)
-    modeByKey.set(key, target.mode)
-    demand.set(key, (demand.get(key) ?? 0) + target.requiredQuantity)
-  }
-  for (const target of tree) {
-    for (const child of target.children) {
-      const key = manualSkuKey(child.itemId, child.hq)
-      const info = infoFor(child.itemId, child.hq)
-      if (!visible.has(key)) {
-        visible.set(key, info)
-      }
-      allInfo.set(key, info)
-      if (!modeByKey.has(key)) {
-        modeByKey.set(key, child.mode)
-      }
-      childKeys.add(key)
-      demand.set(key, (demand.get(key) ?? 0) + child.requiredQuantity)
+  const rememberInfo = (key: string, itemId: number, hq: boolean) => {
+    if (!allInfo.has(key)) {
+      allInfo.set(key, infoFor(itemId, hq))
     }
   }
 
-  // Level-3 ingredients of crafted direct children join the demand pool; they
-  // are always bought (no deeper crafts).
-  for (const key of childKeys) {
+  const visit = (node: ManualNode) => {
+    const key = manualSkuKey(node.itemId, node.hq)
+    if (!visible.has(key)) {
+      visible.set(key, infoFor(node.itemId, node.hq))
+    }
+    if (!modeByKey.has(key)) {
+      modeByKey.set(key, node.mode)
+    }
+    visibleQuantity.set(key, (visibleQuantity.get(key) ?? 0) + node.requiredQuantity)
+    rememberInfo(key, node.itemId, node.hq)
+    for (const child of node.children) {
+      visit(child)
+    }
+  }
+
+  const demand = new Map<string, number>()
+  for (const target of tree) {
+    const key = manualSkuKey(target.itemId, target.hq)
+    demand.set(key, (demand.get(key) ?? 0) + target.requiredQuantity)
+    visit(target)
+  }
+
+  const propagate = (
+    targetDemand: Map<string, number>,
+    steps: Map<string, CraftStep>,
+  ) => {
+    // Bounded passes converge for acyclic recipe data; cycles stop at the bound.
+    for (let pass = 0; pass <= steps.size; pass += 1) {
+      let changed = false
+      for (const [stepKey, step] of steps) {
+        const runs = Math.ceil(
+          (targetDemand.get(stepKey) ?? 0) / Math.max(1, step.recipe.yield),
+        )
+        const delta = runs - step.accountedRuns
+        if (delta <= 0) {
+          continue
+        }
+        step.accountedRuns = runs
+        changed = true
+        for (const ingredient of step.recipe.ingredients) {
+          const hq = qualityOverrides[ingredient.itemId] === 'HQ'
+          const ingredientKey = manualSkuKey(ingredient.itemId, hq)
+          rememberInfo(ingredientKey, ingredient.itemId, hq)
+          targetDemand.set(
+            ingredientKey,
+            (targetDemand.get(ingredientKey) ?? 0) + ingredient.amount * delta,
+          )
+        }
+      }
+      if (!changed) {
+        break
+      }
+    }
+  }
+
+  const baseSteps = new Map<string, CraftStep>()
+  for (const [key, info] of visible) {
     if (modeByKey.get(key) !== 'CRAFT') {
       continue
     }
-    const info = visible.get(key)!
-    const recipe = findRecipe(model, info.itemId, info.hq, recipePlan)
+    const recipe = findRecipe(model, info.itemId, info.hq)
     if (!recipe) {
       continue
     }
-    const runs = Math.ceil((demand.get(key) ?? 0) / Math.max(1, recipe.yield))
-    for (const ingredient of recipe.ingredients) {
-      const hq = qualityOverrides[ingredient.itemId] === 'HQ'
-      const ingredientKey = manualSkuKey(ingredient.itemId, hq)
-      allInfo.set(ingredientKey, infoFor(ingredient.itemId, hq))
-      demand.set(
-        ingredientKey,
-        (demand.get(ingredientKey) ?? 0) + ingredient.amount * runs,
-      )
-    }
+    baseSteps.set(key, { recipe, accountedRuns: 0 })
   }
+  propagate(demand, baseSteps)
 
   const baseOptions: BuyOptions = { includeVendors, allowedPhysicalDcs }
 
   const priceBuySet = (itemId: number, hq: boolean, quantity: number): InternalSet => {
     if (routeWorldIds != null) {
+      // In-route market lots are preferred; vendors must not mask the global
+      // market fallback (which may report outside-route worlds).
       const route = priceBuy(model, itemId, hq, quantity, {
         ...baseOptions,
+        includeVendors: false,
         allowedWorldIds: routeWorldIds,
       })
       const global = priceBuy(model, itemId, hq, quantity, baseOptions)
@@ -206,7 +250,7 @@ export function computeManualRowPrices(input: {
     }
   }
 
-  const buyPools = new Map<string, InternalSet>()
+  const baseBuyPools = new Map<string, InternalSet>()
   for (const [key, quantity] of demand) {
     if (quantity <= 0) {
       continue
@@ -215,7 +259,23 @@ export function computeManualRowPrices(input: {
     if (!info) {
       continue
     }
-    buyPools.set(key, priceBuySet(info.itemId, info.hq, quantity))
+    baseBuyPools.set(key, priceBuySet(info.itemId, info.hq, quantity))
+  }
+
+  const effectiveQuantity = new Map<string, number>()
+  const rowBuyPools = new Map<string, InternalSet>()
+  for (const [key, info] of visible) {
+    const pooled = demand.get(key) ?? 0
+    const quantity = pooled > 0 ? pooled : (visibleQuantity.get(key) ?? 0)
+    effectiveQuantity.set(key, quantity)
+    if (quantity <= 0) {
+      rowBuyPools.set(key, emptySet())
+      continue
+    }
+    rowBuyPools.set(
+      key,
+      baseBuyPools.get(key) ?? priceBuySet(info.itemId, info.hq, quantity),
+    )
   }
 
   interface CraftContext {
@@ -225,74 +285,34 @@ export function computeManualRowPrices(input: {
 
   const baseCraftContext: CraftContext = {
     demand,
-    buyPoolFor: (key) => buyPools.get(key),
+    buyPoolFor: (key) => baseBuyPools.get(key),
   }
 
   const scenarioContextFor = (
     rootKey: string,
     rootRecipe: PlanModelRecipe,
+    rootQuantity: number,
   ): CraftContext => {
     const scenarioDemand = new Map(demand)
-    // The root row is currently BUY, so its recipe needs are absent from base
-    // demand. CRAFT keys already contributed their base runs; add only extra
-    // runs caused when scenario demand reaches them.
-    const craftSteps = new Map<
-      string,
-      { recipe: PlanModelRecipe; accountedRuns: number }
-    >()
-    const addStep = (
-      stepKey: string,
-      recipe: PlanModelRecipe,
-      accountedRuns: number,
-    ) => {
-      craftSteps.set(stepKey, { recipe, accountedRuns })
+    if ((scenarioDemand.get(rootKey) ?? 0) <= 0) {
+      scenarioDemand.set(rootKey, rootQuantity)
     }
-    addStep(rootKey, rootRecipe, 0)
+    const steps = new Map<string, CraftStep>()
     for (const [visibleKey, visibleInfo] of visible) {
       if (visibleKey === rootKey || modeByKey.get(visibleKey) !== 'CRAFT') {
         continue
       }
-      const visibleRecipe = findRecipe(
-        model,
-        visibleInfo.itemId,
-        visibleInfo.hq,
-        recipePlan,
-      )
+      const visibleRecipe = findRecipe(model, visibleInfo.itemId, visibleInfo.hq)
       if (!visibleRecipe) {
         continue
       }
       const baseRuns = Math.ceil(
         (demand.get(visibleKey) ?? 0) / Math.max(1, visibleRecipe.yield),
       )
-      addStep(visibleKey, visibleRecipe, baseRuns)
+      steps.set(visibleKey, { recipe: visibleRecipe, accountedRuns: baseRuns })
     }
-
-    // Recipe cycles cannot occur in game data, so bounded passes converge.
-    for (let pass = 0; pass <= craftSteps.size; pass += 1) {
-      let changed = false
-      for (const [stepKey, step] of craftSteps) {
-        const runs = Math.ceil(
-          (scenarioDemand.get(stepKey) ?? 0) / Math.max(1, step.recipe.yield),
-        )
-        const delta = runs - step.accountedRuns
-        if (delta <= 0) {
-          continue
-        }
-        step.accountedRuns = runs
-        changed = true
-        for (const ingredient of step.recipe.ingredients) {
-          const hq = qualityOverrides[ingredient.itemId] === 'HQ'
-          const ingredientKey = manualSkuKey(ingredient.itemId, hq)
-          scenarioDemand.set(
-            ingredientKey,
-            (scenarioDemand.get(ingredientKey) ?? 0) + ingredient.amount * delta,
-          )
-        }
-      }
-      if (!changed) {
-        break
-      }
-    }
+    steps.set(rootKey, { recipe: rootRecipe, accountedRuns: 0 })
+    propagate(scenarioDemand, steps)
 
     const scenarioBuyPools = new Map<string, InternalSet>()
     return {
@@ -322,7 +342,7 @@ export function computeManualRowPrices(input: {
     if (stack.has(key)) {
       return null
     }
-    const recipe = findRecipe(model, info.itemId, info.hq, recipePlan)
+    const recipe = findRecipe(model, info.itemId, info.hq)
     if (!recipe) {
       return null
     }
@@ -343,15 +363,16 @@ export function computeManualRowPrices(input: {
       const hq = qualityOverrides[ingredient.itemId] === 'HQ'
       const ingredientKey = manualSkuKey(ingredient.itemId, hq)
       const ingredientDemand = ctx.demand.get(ingredientKey) ?? 0
+      const ingredientInfo: SkuInfo = { itemId: ingredient.itemId, hq }
       let chosen: InternalOption
       let effectiveUnit: number
 
       if (ingredientDemand > 0) {
-        const ingredientRecipe = findRecipe(model, ingredient.itemId, hq, recipePlan)
+        const ingredientRecipe = findRecipe(model, ingredient.itemId, hq)
         if (modeByKey.get(ingredientKey) === 'CRAFT' && ingredientRecipe) {
           const nested = craftRec(
             ingredientKey,
-            { itemId: ingredient.itemId, hq },
+            ingredientInfo,
             mode,
             nextStack,
             ctx,
@@ -362,10 +383,7 @@ export function computeManualRowPrices(input: {
           chosen = nested
           effectiveUnit = nested.total / ingredientDemand
         } else {
-          const buy = ctx.buyPoolFor(ingredientKey, {
-            itemId: ingredient.itemId,
-            hq,
-          })?.[mode]
+          const buy = ctx.buyPoolFor(ingredientKey, ingredientInfo)?.[mode]
           if (!buy || buy.total === null) {
             return null
           }
@@ -395,15 +413,20 @@ export function computeManualRowPrices(input: {
 
   const craftPools = new Map<string, InternalSet>()
   for (const [key, info] of visible) {
-    const recipe = findRecipe(model, info.itemId, info.hq, recipePlan)
+    const recipe = findRecipe(model, info.itemId, info.hq)
     if (!recipe) {
       craftPools.set(key, emptySet())
       continue
     }
+    const pooled = demand.get(key) ?? 0
     const ctx =
-      modeByKey.get(key) === 'CRAFT'
+      modeByKey.get(key) === 'CRAFT' && pooled > 0
         ? baseCraftContext
-        : scenarioContextFor(key, recipe)
+        : scenarioContextFor(
+            key,
+            recipe,
+            pooled > 0 ? pooled : (visibleQuantity.get(key) ?? 0),
+          )
     craftPools.set(key, {
       optimal: craftRec(key, info, 'optimal', new Set(), ctx) ?? emptyOption(),
       unit: craftRec(key, info, 'unit', new Set(), ctx) ?? emptyOption(),
@@ -415,8 +438,8 @@ export function computeManualRowPrices(input: {
     result.set(key, {
       itemId: info.itemId,
       hq: info.hq,
-      poolQuantity: demand.get(key) ?? 0,
-      buy: publicSet(buyPools.get(key)),
+      poolQuantity: effectiveQuantity.get(key) ?? 0,
+      buy: publicSet(rowBuyPools.get(key)),
       craft: publicSet(craftPools.get(key)),
     })
   }
