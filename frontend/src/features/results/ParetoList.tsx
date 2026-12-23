@@ -21,23 +21,6 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
 
   const selectedPosition = rows.findIndex((row) => row.index === selected)
   const tabbablePosition = selectedPosition >= 0 ? selectedPosition : 0
-  const minCost = rows.length > 1 ? Math.min(...rows.map((row) => row.plan.totalCost)) : null
-  const minMoves = rows.length > 1 ? Math.min(...rows.map((row) => row.plan.moves)) : null
-
-  const rowTag = (plan: PlanOption): string | null => {
-    if (minCost === null || minMoves === null) {
-      return null
-    }
-    const cheapest = plan.totalCost === minCost
-    const fewest = plan.moves === minMoves
-    if (cheapest && fewest) {
-      return t('results.tagBest')
-    }
-    if (cheapest) {
-      return t('results.tagCheapest')
-    }
-    return fewest ? t('results.tagFewestMoves') : null
-  }
 
   const selectAndFocus = (position: number) => {
     const row = rows[position]
@@ -112,41 +95,35 @@ export function ParetoList({ plans, selected, onSelect }: ParetoListProps) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ plan, index }, position) => {
-              const tag = rowTag(plan)
-              return (
-                <tr
-                  key={`${plan.moves}-${plan.totalCost}-${index}`}
-                  ref={(element) => {
-                    rowRefs.current[position] = element
-                  }}
-                  className={index === selected ? styles.selectedRow : undefined}
-                  tabIndex={position === tabbablePosition ? 0 : -1}
-                  aria-current={index === selected ? 'true' : undefined}
-                  onClick={() => onSelect(index)}
-                  onKeyDown={(event) => onRowKeyDown(event, position)}
-                >
-                  <td className={styles.radioCell}>
-                    <input
-                      type="radio"
-                      name="pareto-plan"
-                      checked={index === selected}
-                      onChange={() => onSelect(index)}
-                      tabIndex={-1}
-                      aria-label={t('results.selectPlan', { index: index + 1 })}
-                    />
-                  </td>
-                  <td className={styles.movesCell}>{formatNumber(plan.moves, i18n.language)}</td>
-                  <td className="num">
-                    {formatGil(plan.totalCost, i18n.language, t('common.gil'))}
-                    {tag ? <span className={styles.paretoTag}>{tag}</span> : null}
-                  </td>
-                  <td className={styles.worldsCell} title={plan.worlds.join(', ')}>
-                    {plan.worlds.join(' · ') || t('common.dash')}
-                  </td>
-                </tr>
-              )
-            })}
+            {rows.map(({ plan, index }, position) => (
+              <tr
+                key={`${plan.moves}-${plan.totalCost}-${index}`}
+                ref={(element) => {
+                  rowRefs.current[position] = element
+                }}
+                className={index === selected ? styles.selectedRow : undefined}
+                tabIndex={position === tabbablePosition ? 0 : -1}
+                aria-current={index === selected ? 'true' : undefined}
+                onClick={() => onSelect(index)}
+                onKeyDown={(event) => onRowKeyDown(event, position)}
+              >
+                <td className={styles.radioCell}>
+                  <input
+                    type="radio"
+                    name="pareto-plan"
+                    checked={index === selected}
+                    onChange={() => onSelect(index)}
+                    tabIndex={-1}
+                    aria-label={t('results.selectPlan', { index: index + 1 })}
+                  />
+                </td>
+                <td className={styles.movesCell}>{formatNumber(plan.moves, i18n.language)}</td>
+                <td className="num">{formatGil(plan.totalCost, i18n.language, t('common.gil'))}</td>
+                <td className={styles.worldsCell} title={plan.worlds.join(', ')}>
+                  {plan.worlds.join(' · ') || t('common.dash')}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
