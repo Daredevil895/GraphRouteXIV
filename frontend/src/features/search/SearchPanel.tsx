@@ -78,12 +78,10 @@ export function SearchPanel() {
           />
         </div>
 
-        {trimmed.length < 2 ? <p className={`hint ${styles.status}`}>{t('search.hint')}</p> : null}
-
         {loading ? (
           <p className={styles.status}>
             <span className="spinner" aria-hidden="true" />
-            {t('search.hint')}
+            {t('search.searching')}
           </p>
         ) : null}
 
@@ -114,11 +112,11 @@ export function SearchPanel() {
                   <ItemIcon src={item.iconUrl} size={42} />
                   <span className={styles.meta}>
                     <span className={styles.name}>{item.name}</span>
-                    <span className={styles.tags}>
-                      <span className={`badge ${item.marketable ? 'badgeAccent' : ''}`}>
-                        {item.marketable ? t('search.marketable') : t('search.notMarketable')}
+                    {item.marketable ? null : (
+                      <span className={styles.tags}>
+                        <span className="badge">{t('search.notMarketable')}</span>
                       </span>
-                    </span>
+                    )}
                   </span>
                   <button
                     type="button"

@@ -78,6 +78,7 @@ export function ResultsPanel() {
   const status = usePlannerStore((store) => store.status)
   const isRefreshing = usePlannerStore((store) => store.isRefreshing)
   const dirty = usePlannerStore((store) => store.dirty)
+  const restored = usePlannerStore((store) => store.restored)
   const error = usePlannerStore((store) => store.error)
   const plans = usePlannerStore((store) => store.plans)
   const selectedPlan = usePlannerStore((store) => store.selectedPlan)
@@ -143,17 +144,20 @@ export function ResultsPanel() {
 
   if (status === 'idle' || (status === 'success' && plans.length === 0)) {
     return (
-      <section className="card" aria-labelledby="results-empty-title">
-        <div className="cardHeader">
-          <h2 id="results-empty-title" className="cardTitle">
-            {t('results.title')}
-          </h2>
-        </div>
-        <div className={styles.empty}>
-          <p className={styles.emptyTitle}>{t('results.empty')}</p>
-          <p className="hint">{t('results.emptyHint')}</p>
-        </div>
-      </section>
+      <>
+        {craftStrategy === 'MANUAL' ? <ManualPanel /> : null}
+        <section className="card" aria-labelledby="results-empty-title">
+          <div className="cardHeader">
+            <h2 id="results-empty-title" className="cardTitle">
+              {t('results.title')}
+            </h2>
+          </div>
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>{t('results.empty')}</p>
+            <p className="hint">{t('results.emptyHint')}</p>
+          </div>
+        </section>
+      </>
     )
   }
 
@@ -215,12 +219,9 @@ export function ResultsPanel() {
   return (
     <section aria-labelledby="results-title">
       <header className={styles.head}>
-        <div>
-          <h2 id="results-title" className={styles.headTitle}>
-            {t('results.title')}
-          </h2>
-          <p className="hint">{t('results.subtitle')}</p>
-        </div>
+        <h2 id="results-title" className={styles.headTitle}>
+          {t('results.title')}
+        </h2>
         <div className={styles.headMeta}>
           {resultStrategy ? (
             <span className="badge">{t(`strategy.${resultStrategy}`)}</span>
@@ -236,20 +237,28 @@ export function ResultsPanel() {
               {t('settings.calculating')}
             </span>
           ) : null}
-          {computedAtIso ? (
-            <span className={styles.pricesLine}>
-              {t('results.computedAt', {
-                time: formatDateTimeSeconds(computedAtIso, i18n.language),
-              })}
-            </span>
-          ) : null}
-          <PriceFreshness
-            pricesAsOf={pricesAsOf}
-            marketDataAsOf={marketDataAsOf}
-            now={now}
-          />
+          <span className={styles.metaLine}>
+            <PriceFreshness
+              pricesAsOf={pricesAsOf}
+              marketDataAsOf={marketDataAsOf}
+              now={now}
+            />
+            {computedAtIso ? (
+              <span className={styles.pricesLine}>
+                {t('results.computedAt', {
+                  time: formatDateTimeSeconds(computedAtIso, i18n.language),
+                })}
+              </span>
+            ) : null}
+          </span>
         </div>
       </header>
+
+      {restored ? (
+        <p className={styles.stale} role="status">
+          {t('results.restored')}
+        </p>
+      ) : null}
 
       {stale && pricesAsOf && computedAtIso ? (
         <p className={styles.stale} role="status">
@@ -273,7 +282,9 @@ export function ResultsPanel() {
         />
       ) : null}
 
-      {dirty ? <p className={styles.dirty}>{t('settings.dirty')}</p> : null}
+      {dirty && !(craftStrategy === 'MANUAL' && model) ? (
+        <p className={styles.dirty}>{t('settings.dirty')}</p>
+      ) : null}
 
       {allWarnings.length > 0 ? (
         <div className={styles.warnings}>

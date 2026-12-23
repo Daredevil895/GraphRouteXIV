@@ -1,9 +1,31 @@
 import react from '@vitejs/plugin-react'
+import type { Connect, Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+
+// Clean URL: serve /privacy and /privacy/ as /privacy.html in dev and preview,
+// before Vite's own static/SPA middlewares. /api and everything else untouched.
+function privacyCleanUrl(): Plugin {
+  const rewrite: Connect.NextHandleFunction = (req, _res, next) => {
+    const path = (req.url ?? '').split('?')[0]
+    if (path === '/privacy' || path === '/privacy/') {
+      req.url = '/privacy.html'
+    }
+    next()
+  }
+  return {
+    name: 'privacy-clean-url',
+    configureServer(server) {
+      server.middlewares.use(rewrite)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewrite)
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), privacyCleanUrl()],
   server: {
     port: 5173,
     proxy: {

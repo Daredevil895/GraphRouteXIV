@@ -1,9 +1,9 @@
 # GraphRouteXIV
 
-**GraphRouteXIV** is a self-hosted shopping and crafting planner for
-**FINAL FANTASY XIV**. Add the items you need, choose your home world, and the
-planner builds a shopping route that balances **gil spent** against **travel
-between worlds**.
+**GraphRouteXIV** (shown in the app as **Graph Route XIV**) is a self-hosted
+shopping and crafting planner for **FINAL FANTASY XIV**. Add the items you
+need, choose your home world, and the planner builds a shopping route that
+balances **gil spent** against **travel between worlds**.
 
 The planner runs entirely on your own machine. Market prices come from
 [Universalis](https://universalis.app/), and the optimisation itself runs in
@@ -22,9 +22,12 @@ your browser.
   - **Manual** — choose craft or buy for the target and its direct
     sub-crafts; deeper levels are decided automatically.
 - **HQ / NQ support** — pick quality per target and per material.
-- **Craft tree** — see every recipe, its ingredients and the required runs.
-- **Shopping checklist** — tick purchases off while you shop; the remaining
-  amount updates as you go.
+- **Shopping checklist** — tick purchases off while you shop; checkboxes and
+  totals remain, with no "Left to spend" line.
+- **Saved workspace** — targets, settings, manual choices, the bought
+  checklist and the last calculated plan survive a page reload in the browser.
+  A restored plan says its prices may be outdated and never fetches or
+  recalculates by itself.
 - **5% market tax** — included in plan totals for market purchases (NPC
   vendors are tax-free).
 - **Item icons** — served locally by the backend; no third-party requests from
@@ -43,7 +46,7 @@ There is no server-side solver and no external account.
 
 - **Java 21** and **Maven 3.9+**
 - **PostgreSQL 14+**
-- **Node.js 20.19+** (or 22.12+) and npm
+- **Node.js 22.12+** and npm
 - Internet access for the initial game-data import and for live prices
 - About 1 GB of free disk space (database, raw game data and icons)
 
@@ -125,19 +128,21 @@ npm run dev
 ```
 
 Open **http://127.0.0.1:5173**. The development server proxies `/api` to the
-backend on port 8080.
+backend on port 8080. The UI starts in English and dark theme until you change
+those controls; the privacy notice is at `/privacy`.
 
 ## Using the planner
 
 1. **Add targets** — search by English item name and click `+`.
 2. **Set quantity and quality** — NQ or HQ, where HQ is available.
 3. **Choose your home world** — travel costs are calculated from there.
-4. **Set the maximum number of moves** — how far you are willing to travel.
+4. **Set the travel budget** — the route cost is world visits plus a base cost
+   for each visited physical data center.
 5. **Pick a strategy** — Auto is a good default; Manual lets you choose
    craft or buy for the target and its direct sub-crafts.
 6. **Press “Calculate plan”**.
-7. Compare the **Pareto plans**, open the **craft tree**, and use the
-   **shopping checklist** while buying.
+7. Compare the **Pareto plans**, review purchases grouped by world, and use
+   the **shopping checklist** while buying.
 
 Nothing is recalculated by itself: after changing targets, settings or manual
 choices, press **Recalculate** (on the first run, **“Calculate plan”**).
@@ -146,12 +151,34 @@ Prices are cached for five minutes and never refresh automatically — press
 
 ### Manual mode
 
-Manual mode shows only the target and its direct sub-crafts (levels 1–2).
-For each node you can choose **Craft** or **Buy**; deeper ingredients are
-decided by the solver. Changing a choice does not recalculate anything —
-press **Recalculate** to rebuild the plan. A quick estimate is shown
-immediately; **“What if”** runs an exact comparison between crafting and
-buying that node.
+Manual mode shows each target and, while the target is Craft, the direct
+ingredients of a crafted target (levels 1–2, compact inline list). Each row
+shows both **Buy** and **Craft** prices for the selected price basis (**Min
+total** or **Per-unit lots**, chosen inside the header's collapsed **Price
+basis** details), together with the source worlds and a **New worlds** badge
+when a route fallback used offers outside the selected plan's route. Shared
+ingredients are pooled across the plan and show an "Across plan" badge. Each
+row's own Buy/Craft option prices stay stable when you switch that row's own
+mode, though child choices still cascade into a parent's Craft estimate and
+shared-pool changes can affect other pooled rows. The target recipe block was
+removed: target rows have no recipe arrow or panel in Craft or Buy (in Craft
+they just show the direct ingredient rows below). Direct ingredients open a
+recipe panel from their arrow only in Craft mode (one child recipe at a time).
+Child panels are visually nested
+under the child row; each panel is titled
+`Recipe: <item name>`, shows `Yield: X · Crafts: N` and material rows with
+42px icons, names, quality controls and totals, using the already-loaded
+pricing model with no extra request. HQ-capable direct-child rows (unless
+they are also a target) and deeper HQ-capable materials inside a recipe panel
+get compact NQ/HQ toggles; targets, non-HQ rows and also-targets keep static
+quality badges, and visible direct-child materials show read-only synced
+badges. Target row icons are 48px and child row icons 42px. Before the first
+plan the panel appears in the empty results area as a market estimate using
+all reachable worlds; after a plan it prefers the selected plan's route.
+Choosing an option marks the plan as out of date and shows a Recalculate
+banner: press **Recalculate** to rebuild plan totals and Pareto. Deeper
+ingredients are decided by the solver. Prices include tax and do not include
+travel.
 
 ## Configuration
 
@@ -192,9 +219,11 @@ Keep the API on loopback and terminate TLS at the proxy.
 ## Privacy
 
 GraphRouteXIV has no accounts and no analytics. Your browser talks only to
-your own backend. The backend forwards public market-data requests to
+your own backend and keeps the planner workspace in local storage so a reload
+does not lose it. The backend forwards public market-data requests to
 Universalis. If you host the app for other people, your server will see their
-IP address in normal web-server logs.
+IP address in normal web-server logs. The full bilingual policy is at
+`/privacy`.
 
 ## Status
 
@@ -205,3 +234,12 @@ spending gil.
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+## Sources
+
+| Source | Covers |
+| --- | --- |
+| `frontend/src/store/planner.ts` | saved workspace, explicit recalculation, manual choices |
+| `frontend/public/privacy.html` | privacy notice served at `/privacy` |
+| [docs/05-frontend.md](docs/05-frontend.md) | frontend behavior, MANUAL workflow, persistence and defaults |
+| [docs/10-roadmap.md](docs/10-roadmap.md) | current status and planned work |

@@ -4,7 +4,7 @@ import type {
   PlanOption,
   Quality,
 } from '../api/types'
-import { findRecipe } from './manual'
+import { findRecipe, type ManualMode } from './manual'
 import { marketTaxFor, resolveMarketTaxPercent } from './tax'
 
 export type PriceMode = 'optimal' | 'unit'
@@ -52,6 +52,8 @@ export interface BuyOptions {
   includeVendors: boolean
   /** ADR 0008: physical DCs reachable from the home world. */
   allowedPhysicalDcs?: ReadonlySet<string>
+  /** Route-scoped worlds; market lots outside the set are excluded, vendors stay eligible. */
+  allowedWorldIds?: ReadonlySet<number>
 }
 
 export interface CraftOptions extends BuyOptions {
@@ -157,6 +159,7 @@ function eligibleLots(
   itemId: number,
   hq: boolean,
   allowedPhysicalDcs?: ReadonlySet<string>,
+  allowedWorldIds?: ReadonlySet<number>,
 ): MarketLot[] {
   const percent = resolveMarketTaxPercent(model.marketTaxPercent)
   const worlds = new Map(model.worlds.map((world) => [world.id, world]))
@@ -175,6 +178,9 @@ function eligibleLots(
       ? allowedPhysicalDcs.has(world.physicalDc?.toLowerCase() ?? '')
       : isEuropean(world)
     if (!eligible) {
+      continue
+    }
+    if (allowedWorldIds && !allowedWorldIds.has(world.id)) {
       continue
     }
     const quantity = Math.floor(lot.quantity)
@@ -377,7 +383,13 @@ export function priceBuy(
   options: BuyOptions,
 ): SkuBuyPrice {
   const needed = requiredUnits(quantity)
-  const lots = eligibleLots(model, itemId, hq, options.allowedPhysicalDcs)
+  const lots = eligibleLots(
+    model,
+    itemId,
+    hq,
+    options.allowedPhysicalDcs,
+    options.allowedWorldIds,
+  )
   const vendor =
     options.includeVendors && !hq ? cheapestVendorPrice(model, itemId) : null
   return {
@@ -424,4 +436,46 @@ export function priceCraft(
   }
 
   return { needed, optimal: craft('optimal'), unit: craft('unit') }
+}
+
+/** A direct ingredient of a crafted parent, already priced in both variants. */
+export interface CraftChildPrice {
+  mode: ManualMode
+  requiredQuantity: number
+  buy: SkuBuyPrice
+  craft: SkuCraftPrice | null
+}
+
+/**
+ * Aggregates a crafted parent's direct ingredients using each child's selected
+ * mode. CRAFT children contribute their one-level craft variant; BUY children
+ * contribute their buy variant. Any missing chosen variant yields null.
+ */
+export function combineCraftVariant(
+  mode: PriceMode,
+  children: readonly CraftChildPrice[],
+): CraftVariant | null {
+  const lots: PricedLot[] = []
+  let total = 0
+  let costBasis = 0
+  for (const child of children) {
+    if (child.mode === 'CRAFT') {
+      const variant = child.craft?.[mode]
+      if (!variant) {
+        return null
+      }
+      lots.push(...variant.lots)
+      total += variant.total
+      costBasis += variant.costBasis
+    } else {
+      const variant = child.buy[mode]
+      if (!variant) {
+        return null
+      }
+      lots.push(...variant.lots)
+      total += variant.total
+      costBasis += child.requiredQuantity * variant.average
+    }
+  }
+  return { mode, lots, total, costBasis }
 }

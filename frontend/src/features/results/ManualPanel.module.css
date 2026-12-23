@@ -6,15 +6,23 @@
 
 .head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px 24px;
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
-.head > div {
+.headText {
   min-width: 0;
+}
+
+.headControls {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
 }
 
 .reset {
@@ -25,6 +33,110 @@
   margin: 0 0 3px;
   font-size: calc(15.5px * var(--font-scale));
   font-weight: 650;
+}
+
+.context {
+  margin: 3px 0 0;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-muted);
+}
+
+.basis {
+  position: relative;
+}
+
+.basisSummary {
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.basisSummary:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.basisSummary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.basis[open] .basisSummary {
+  color: var(--text);
+}
+
+.variantToggle {
+  display: inline-flex;
+  margin-top: 6px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.variantOption {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.variantInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.variantOption:hover {
+  color: var(--text);
+}
+
+.variantOption:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.variantOptionActive {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.dirty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: calc(12.5px * var(--font-scale));
+  color: var(--text);
+}
+
+.dirty button {
+  flex: none;
 }
 
 .list {
@@ -40,24 +152,25 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 11px 13px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-raised);
 }
 
 .row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  grid-template-areas: 'item options details';
+  align-items: start;
+  gap: 8px 12px;
 }
 
 .itemCell {
+  grid-area: item;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -72,249 +185,397 @@
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
+  font-size: calc(15.5px * var(--font-scale));
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
+.quantityLine {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
 .quantity {
-  font-size: calc(11.5px * var(--font-scale));
+  font-size: calc(12.5px * var(--font-scale));
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.toggle {
+.poolBadge {
   display: inline-flex;
-  overflow: hidden;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.options {
+  grid-area: options;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.option {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 9px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--bg);
-}
-
-.toggleButton {
-  padding: 5px 12px;
-  border: 0;
-  background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: calc(12.5px * var(--font-scale));
+  text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.toggleButton + .toggleButton {
-  border-left: 1px solid var(--border-strong);
-}
-
-.toggleButton:hover:not(:disabled) {
+.option:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.toggleButton:disabled {
-  color: var(--text-dim);
+.option:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
-.toggleButton:focus-visible {
+.option:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
-.toggleActive {
+.optionActive {
+  border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text);
-  font-weight: 650;
 }
 
-/* Collapsed-by-default wrapper around a target's direct ingredients. */
-.subcrafts {
-  padding-left: 15px;
-  border-left: 2px solid var(--border);
+.optionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
-.subcraftsSummary {
-  padding: 2px 0;
+.optionLabel {
   font-size: calc(12.5px * var(--font-scale));
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.optionPrice {
+  color: var(--text);
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.optionMeta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-muted);
+}
+
+.optionSources {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.newWorlds {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--warning);
+  border-radius: 5px;
+  color: var(--warning);
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* Non-craftable node: buy/gather-only marker inside the decision slot. */
+.gatherBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  color: var(--text-muted);
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.detailsButton {
+  grid-area: details;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
   color: var(--text-muted);
   cursor: pointer;
-  user-select: none;
-  transition: color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.subcraftsSummary:hover {
+.detailsButton:hover {
+  background: var(--bg-hover);
   color: var(--text);
 }
 
-.subcraftsSummary:focus-visible {
+.detailsButton:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+
+.detailsButton[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.chevron {
+  transition: transform 0.12s ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.detailsSpacer {
+  grid-area: details;
+  width: 28px;
+  height: 1px;
+}
+
+.qualityToggle {
+  display: inline-flex;
+  flex: none;
+  padding: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.qualityOption {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
   border-radius: 4px;
+  color: var(--text-muted);
+  font-size: calc(10.5px * var(--font-scale));
+  font-weight: 650;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.qualityInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.qualityOption:hover {
+  color: var(--text);
+}
+
+.qualityOption:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.qualityOptionActive {
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.recipePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: calc(13.5px * var(--font-scale));
+  color: var(--text-muted);
+}
+
+.recipePanelNested {
+  margin-left: 14px;
+  border-color: var(--border-strong);
+  border-left: 3px solid var(--accent);
+  background: var(--bg-hover);
+  padding: 9px 11px 9px 12px;
+}
+
+.recipeMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recipeTitle {
+  font-size: calc(13.8px * var(--font-scale));
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.recipeMetaText {
+  font-size: calc(13.2px * var(--font-scale));
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.materials {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.material {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  grid-template-areas: 'icon name quality qty';
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.materialIcon {
+  grid-area: icon;
+  display: inline-flex;
+  flex: none;
+}
+
+.materialName {
+  grid-area: name;
+  min-width: 0;
+  font-size: calc(13.5px * var(--font-scale));
+  font-weight: 550;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.materialQuality {
+  grid-area: quality;
+  display: inline-flex;
+  justify-self: end;
+}
+
+.materialQty {
+  grid-area: qty;
+  justify-self: end;
+  font-size: calc(13.5px * var(--font-scale));
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-align: right;
 }
 
 .children {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 6px 0 0;
-  padding: 0;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--border);
   list-style: none;
 }
 
 .child {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
+  gap: 6px;
+  padding: 8px 0 8px 4px;
+  border-top: 1px solid var(--border);
+}
+
+.child:first-child {
+  border-top: none;
 }
 
 .note {
   margin: 0;
-  font-size: calc(11.5px * var(--font-scale));
+  font-size: calc(12.5px * var(--font-scale));
   color: var(--warning);
-}
-
-.costs {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-height: calc(18px * var(--font-scale));
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.costGroup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-
-.variant {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.variant strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.details {
-  font-size: calc(11.5px * var(--font-scale));
-  color: var(--text-muted);
-}
-
-.detailsSummary {
-  padding: 2px 0;
-  font-size: calc(11.5px * var(--font-scale));
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-}
-
-.detailsSummary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-.groups {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 5px 0 0;
-  padding-left: 13px;
-  border-left: 2px solid var(--border);
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.groupTitle {
-  font-weight: 600;
-  color: var(--text);
-}
-
-.lots {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.lot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  gap: 10px;
-  align-items: baseline;
-}
-
-.lotWorld {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lotQty,
-.lotUnit {
-  color: var(--text-dim);
-}
-
-.lotTotal {
-  color: var(--text);
-}
-
-.noOffers {
-  margin: 0;
-  color: var(--text-dim);
-}
-
-.craftNumbers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Non-craftable node: buy/gather-only marker, replaces the Craft/Buy toggle. */
-.gatherBadge {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--text-muted);
-  font-size: calc(11.5px * var(--font-scale));
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
 }
 
 @media (max-width: 700px) {
   .row {
-    align-items: flex-start;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'item details'
+      'options options';
+    gap: 8px 10px;
   }
 
-  .toggle {
-    width: 100%;
+  .detailsButton {
+    justify-self: end;
   }
 
-  .toggleButton {
-    flex: 1;
+  .detailsSpacer {
+    justify-self: end;
+  }
+
+  .options {
+    justify-self: stretch;
+  }
+
+  .children {
+    padding-left: 8px;
+  }
+
+  .recipePanelNested {
+    margin-left: 6px;
+  }
+}
+
+@media (max-width: 560px) {
+  .material {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'icon name name'
+      'icon quality qty';
+    gap: 4px 10px;
   }
 }

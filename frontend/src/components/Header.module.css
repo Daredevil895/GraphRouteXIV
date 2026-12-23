@@ -53,12 +53,9 @@
   text-overflow: ellipsis;
 }
 
-.tagline {
-  overflow: hidden;
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-dim);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.patch {
+  flex: none;
+  margin-left: 2px;
 }
 
 .actions {
@@ -76,16 +73,7 @@
   font-size: calc(12px * var(--font-scale));
 }
 
-.patch {
-  height: 22px;
-}
-
 @media (max-width: 720px) {
-  .tagline,
-  .patch {
-    display: none;
-  }
-
   .inner {
     padding: 11px 17px;
   }

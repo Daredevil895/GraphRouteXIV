@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { applyTheme, getInitialTheme, getSystemTheme, persistTheme, type Theme } from '../lib/theme'
+import { applyTheme, getInitialTheme, persistTheme, type Theme } from '../lib/theme'
 
 export function useTheme(): { theme: Theme; toggleTheme: () => void } {
   const [theme, setTheme] = useState<Theme>(getInitialTheme)
@@ -9,22 +9,8 @@ export function useTheme(): { theme: Theme; toggleTheme: () => void } {
     applyTheme(theme)
   }, [theme])
 
-  useEffect(() => {
-    let stored: string | null = null
-    try {
-      stored = localStorage.getItem('ffxiv-market.theme')
-    } catch {
-      stored = null
-    }
-    if (stored === 'light' || stored === 'dark') {
-      return
-    }
-
-    const media = window.matchMedia('(prefers-color-scheme: light)')
-    const onChange = () => setTheme(getSystemTheme())
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
+  // No prefers-color-scheme listener: dark is the default and only the stored
+  // value or the toggle changes the theme.
 
   const toggleTheme = useCallback(() => {
     setTheme((current) => {

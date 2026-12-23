@@ -141,6 +141,8 @@ beforeEach(() => {
     selectedPlan: 0,
     status: 'idle',
     dirty: false,
+    restored: false,
+    bought: [],
     error: null,
     isRefreshing: false,
     maxMoves: 8,
@@ -150,6 +152,7 @@ beforeEach(() => {
     model: null,
     pricingModel: null,
     manualChoices: {},
+    manualVariant: 'optimal',
     resultStrategy: null,
     solverTruncated: false,
     itemsUnavailable: null,
@@ -242,6 +245,65 @@ describe('planner store targets', () => {
     expect(state.plans).toHaveLength(0)
     expect(state.status).toBe('idle')
     expect(state.selectedPlan).toBe(0)
+  })
+})
+
+describe('planner store bought checklist', () => {
+  it('toggles and clears bought keys', () => {
+    usePlannerStore.getState().toggleBought('0')
+    usePlannerStore.getState().toggleBought('2')
+    expect(usePlannerStore.getState().bought).toEqual(['0', '2'])
+
+    usePlannerStore.getState().toggleBought('0')
+    expect(usePlannerStore.getState().bought).toEqual(['2'])
+
+    usePlannerStore.getState().clearBought()
+    expect(usePlannerStore.getState().bought).toEqual([])
+  })
+
+  it('clears the checklist when switching plans', () => {
+    usePlannerStore.setState({ plans: [plan, manualPlan], selectedPlan: 0, status: 'success' })
+    usePlannerStore.getState().toggleBought('0')
+    usePlannerStore.getState().selectPlan(1)
+
+    expect(usePlannerStore.getState().selectedPlan).toBe(1)
+    expect(usePlannerStore.getState().bought).toEqual([])
+  })
+
+  it('clears the checklist when the last target is removed', () => {
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }],
+      plans: [plan],
+      status: 'success',
+    })
+    usePlannerStore.getState().toggleBought('0')
+    usePlannerStore.getState().removeTarget(manualTarget.itemId)
+
+    expect(usePlannerStore.getState().bought).toEqual([])
+  })
+
+  it('clears the checklist on a successful recalculation', async () => {
+    const model = manualModel()
+    vi.mocked(fetchPlanModel).mockResolvedValue(model)
+    vi.mocked(solveInWorker).mockResolvedValue({
+      plans: [manualPlan],
+      truncated: false,
+      cancelled: false,
+      elapsedMs: 0,
+      pricesAsOf: model.pricesAsOf,
+      warnings: [],
+    })
+    usePlannerStore.setState({
+      targets: [{ ...manualTarget }],
+      plans: [plan],
+      status: 'success',
+      maxMoves: 21,
+    })
+    usePlannerStore.getState().toggleBought('0')
+    await usePlannerStore.getState().calculate()
+
+    expect(usePlannerStore.getState().status).toBe('success')
+    expect(usePlannerStore.getState().bought).toEqual([])
   })
 })
 
@@ -391,6 +453,23 @@ describe('planner store manual choices', () => {
 
     expect(model.recipes.some((recipe) => recipe.resultItemId === 200)).toBe(false)
     expect(request.locks).toEqual({ 100: 'CRAFT', 200: 'BUY' })
+  })
+
+  it('stores the manual price variant as UI-only state', () => {
+    usePlannerStore.setState({
+      plans: [manualPlan],
+      targets: [{ ...manualTarget }],
+      craftStrategy: 'MANUAL',
+      status: 'success',
+      dirty: false,
+    })
+
+    expect(usePlannerStore.getState().manualVariant).toBe('optimal')
+    usePlannerStore.getState().setManualVariant('unit')
+    expect(usePlannerStore.getState().manualVariant).toBe('unit')
+    expect(usePlannerStore.getState().dirty).toBe(false)
+    expect(solveInWorker).not.toHaveBeenCalled()
+    expect(fetchPlanModel).not.toHaveBeenCalled()
   })
 
   it('does not schedule any recalculation when a quality override changes', () => {

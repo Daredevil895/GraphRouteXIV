@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { PlanOption, Purchase } from '../../api/types'
@@ -198,39 +198,15 @@ export function PlanDetails({
   const { t, i18n } = useTranslation()
   const [copied, setCopied] = useState(false)
   const model = usePlannerStore((store) => store.model)
-  // Local "bought" checklist: purely visual, never feeds totals or the solver.
-  const [bought, setBought] = useState<Set<string>>(() => new Set())
+  // "Bought" checklist: purely visual, persisted in the store; reset on plan change/recalc.
+  const boughtKeys = usePlannerStore((store) => store.bought)
+  const toggleBoughtKey = usePlannerStore((store) => store.toggleBought)
+  const bought = useMemo(() => new Set(boughtKeys), [boughtKeys])
 
-  // A recalculated (or different) plan invalidates the checklist.
-  useEffect(() => {
-    setBought(new Set())
-  }, [plan])
-
-  const toggleBought = (key: string) => {
-    setBought((previous) => {
-      const next = new Set(previous)
-      if (next.has(key)) {
-        next.delete(key)
-      } else {
-        next.add(key)
-      }
-      return next
-    })
-  }
-
-  let remainingTotal = 0
-  let boughtCount = 0
   let totalTax = 0
-  plan.purchases.forEach((purchase, purchaseIndex) => {
+  plan.purchases.forEach((purchase) => {
     totalTax += purchase.tax
-    if (bought.has(String(purchaseIndex))) {
-      boughtCount += 1
-    } else {
-      remainingTotal += purchase.totalWithTax
-    }
   })
-  // Visible as soon as anything is checked, including the all-bought state (0 left).
-  const showRemaining = boughtCount > 0
 
   // Icons the model already carries: seeds the hook's cache so only unseen
   // item IDs fall through to GET /items/{id}.
@@ -319,38 +295,9 @@ export function PlanDetails({
               </span>
             </div>
           ) : null}
-          <div className={styles.summaryItem}>
-            <span className={styles.summaryLabel}>{t('results.summaryMoves')}</span>
-            <span className={`${styles.summaryValue} num`}>{formatNumber(plan.moves, i18n.language)}</span>
-          </div>
-          <div className={styles.summaryItem}>
-            <span className={styles.summaryLabel}>{t('results.summaryWorlds')}</span>
-            <span className={styles.chips}>
-              {plan.worlds.length === 0 ? (
-                <span className="muted">{t('common.dash')}</span>
-              ) : (
-                plan.worlds.map((world) => (
-                  <span
-                    key={world}
-                    className={`badge ${world === homeWorldName ? 'badgeAccent' : ''}`}
-                  >
-                    {world}
-                    {world === homeWorldName ? ` · ${t('results.home')}` : ''}
-                  </span>
-                ))
-              )}
-            </span>
-          </div>
         </div>
 
         <h3 className={styles.sectionTitle}>{t('results.purchases')}</h3>
-        {showRemaining ? (
-          <p className={styles.remaining}>
-            {t('results.remaining', {
-              total: formatGil(remainingTotal, i18n.language, t('common.gil')),
-            })}
-          </p>
-        ) : null}
         {plan.purchases.length === 0 ? (
           <p className="hint">{t('results.nothingToBuy')}</p>
         ) : (
@@ -362,7 +309,7 @@ export function PlanDetails({
                 home={false}
                 icons={icons}
                 bought={bought}
-                onToggle={toggleBought}
+                onToggle={toggleBoughtKey}
               />
             ) : null}
             {orderedWorlds.map((world) => (
@@ -373,30 +320,30 @@ export function PlanDetails({
                 home={world === homeWorldName}
                 icons={icons}
                 bought={bought}
-                onToggle={toggleBought}
+                onToggle={toggleBoughtKey}
               />
             ))}
           </>
         )}
 
-        <h3 className={styles.sectionTitle}>{t('results.leftovers')}</h3>
-        {plan.leftovers.length === 0 ? (
-          <p className="hint">{t('results.noLeftovers')}</p>
-        ) : (
-          <ul className={styles.leftovers}>
-            {plan.leftovers.map((leftover) => (
-              <li key={`${leftover.itemId}-${leftover.hq}`} className={styles.leftover}>
-                <ItemCell
-                  itemId={leftover.itemId}
-                  name={leftover.itemName}
-                  icons={icons}
-                  hq={leftover.hq}
-                />
-                <span className="num">× {formatNumber(leftover.quantity, i18n.language)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {plan.leftovers.length > 0 ? (
+          <>
+            <h3 className={styles.sectionTitle}>{t('results.leftovers')}</h3>
+            <ul className={styles.leftovers}>
+              {plan.leftovers.map((leftover) => (
+                <li key={`${leftover.itemId}-${leftover.hq}`} className={styles.leftover}>
+                  <ItemCell
+                    itemId={leftover.itemId}
+                    name={leftover.itemName}
+                    icons={icons}
+                    hq={leftover.hq}
+                  />
+                  <span className="num">× {formatNumber(leftover.quantity, i18n.language)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </div>
     </section>
   )

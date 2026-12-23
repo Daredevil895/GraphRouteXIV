@@ -8,6 +8,17 @@ import type {
 /** Manual choice for a single displayed node (target or direct subcraft). */
 export type ManualMode = 'BUY' | 'CRAFT'
 
+/** UI-only price basis shown in the manual panel; never sent to the server. */
+export type ManualVariant = 'optimal' | 'unit'
+
+/** Total for the selected price variant, or null when that variant has no offers. */
+export function variantTotal(
+  variants: { optimal: { total: number } | null; unit: { total: number } | null },
+  variant: ManualVariant,
+): number | null {
+  return (variant === 'optimal' ? variants.optimal : variants.unit)?.total ?? null
+}
+
 /** Minimal target shape needed by the tree builder (`Target` is structurally compatible). */
 export interface ManualTargetInput {
   itemId: number
@@ -49,7 +60,7 @@ export function findRecipe(
   model: PlanModelResponse,
   itemId: number,
   hq: boolean,
-  plan?: PlanOption,
+  plan?: PlanOption | null,
 ): PlanModelRecipe | undefined {
   const candidates = model.recipes.filter((recipe) => recipe.resultItemId === itemId)
   if (candidates.length === 0) {
@@ -79,16 +90,20 @@ export function canCraft(
   return findRecipe(model, itemId, hq) !== undefined
 }
 
-function itemName(model: PlanModelResponse, plan: PlanOption, itemId: number): string {
+function itemName(
+  model: PlanModelResponse,
+  plan: PlanOption | null | undefined,
+  itemId: number,
+): string {
   const fromModel = model.items.find((item) => item.itemId === itemId)?.name
   if (fromModel) {
     return fromModel
   }
-  const craft = plan.crafts.find((entry) => entry.itemId === itemId)
+  const craft = plan?.crafts.find((entry) => entry.itemId === itemId)
   if (craft) {
     return craft.itemName
   }
-  const purchase = plan.purchases.find((entry) => entry.itemId === itemId)
+  const purchase = plan?.purchases.find((entry) => entry.itemId === itemId)
   return purchase?.itemName ?? `#${itemId}`
 }
 
@@ -110,14 +125,17 @@ function planFallbackMode(plan: PlanOption, itemId: number): ManualMode {
 }
 
 function targetModeFor(
-  plan: PlanOption,
+  plan: PlanOption | null | undefined,
   target: ManualTargetInput,
   recipe: PlanModelRecipe | undefined,
 ): ManualMode {
   if (!recipe) {
     return 'BUY'
   }
-  return target.lock !== 'AUTO' ? target.lock : planFallbackMode(plan, target.itemId)
+  if (target.lock !== 'AUTO') {
+    return target.lock
+  }
+  return plan ? planFallbackMode(plan, target.itemId) : 'CRAFT'
 }
 
 /**
@@ -126,7 +144,7 @@ function targetModeFor(
  */
 export function collectManualItemIds(
   model: PlanModelResponse,
-  plan: PlanOption,
+  plan: PlanOption | null | undefined,
   targets: readonly ManualTargetInput[],
 ): Set<number> {
   const ids = new Set<number>()
@@ -153,18 +171,26 @@ export function collectManualItemIds(
  */
 export function buildManualTree(
   model: PlanModelResponse,
-  plan: PlanOption,
+  plan: PlanOption | null | undefined,
   targets: readonly ManualTargetInput[],
   qualityOverrides: Record<number, Quality>,
   manualChoices: Record<number, ManualMode> = {},
 ): ManualNode[] {
+  // A target's lock also wins when the same item appears as an ingredient of
+  // another target; otherwise the nested row could show a contradicting mode.
+  const targetModes = new Map<number, ManualMode>()
+  for (const target of targets) {
+    const recipe = findRecipe(model, target.itemId, target.quality === 'HQ', plan)
+    targetModes.set(target.itemId, targetModeFor(plan, target, recipe))
+  }
+
   return targets.map((target) => {
     const hq = target.quality === 'HQ'
     const recipe = findRecipe(model, target.itemId, hq, plan)
     const craftable = recipe !== undefined
     const craftUnavailableBecauseHq = !craftable && hq && hasRecipeFor(model, target.itemId)
 
-    const craftUsed = plan.crafts.find(
+    const craftUsed = plan?.crafts.find(
       (craft) => craft.itemId === target.itemId && craft.hq === hq,
     )
     const parentRuns = craftUsed
@@ -173,7 +199,7 @@ export function buildManualTree(
         ? Math.max(1, Math.ceil(target.quantity / Math.max(1, recipe.yield)))
         : 1
 
-    const targetMode = targetModeFor(plan, target, recipe)
+    const targetMode = targetModes.get(target.itemId) ?? targetModeFor(plan, target, recipe)
 
     const children: ManualNode[] = []
     // A bought target excludes its recipe, so it must not show subcraft toggles.
@@ -186,9 +212,13 @@ export function buildManualTree(
           !subCraftable && subHq && hasRecipeFor(model, ingredient.itemId)
 
         // Raw/gatherable materials have no recipe, so they are buy/gather-only.
-        const subMode: ManualMode = subCraftable
-          ? (manualChoices[ingredient.itemId] ?? planFallbackMode(plan, ingredient.itemId))
-          : 'BUY'
+        // A nested item that is a target follows that target's lock.
+        const subMode: ManualMode =
+          targetModes.get(ingredient.itemId) ??
+          (subCraftable
+            ? (manualChoices[ingredient.itemId] ??
+              (plan ? planFallbackMode(plan, ingredient.itemId) : 'BUY'))
+            : 'BUY')
 
         children.push({
           itemId: ingredient.itemId,

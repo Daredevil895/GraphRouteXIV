@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { RefreshIcon } from '../../components/Icons'
 import { getHomeWorldGroups } from '../../lib/worlds'
+import { FALLBACK_TRAVEL } from '../../solver/limits'
 import { usePlannerStore, FALLBACK_MAX_MOVES, type UiCraftStrategy } from '../../store/planner'
 import styles from './SettingsPanel.module.css'
 
@@ -54,7 +55,6 @@ export function SettingsPanel() {
   const status = usePlannerStore((store) => store.status)
   const isRefreshing = usePlannerStore((store) => store.isRefreshing)
   const plansCount = usePlannerStore((store) => store.plans.length)
-  const dirty = usePlannerStore((store) => store.dirty)
   const solverProgress = usePlannerStore((store) => store.solverProgress)
   const calculate = usePlannerStore((store) => store.calculate)
   const cancelSolve = usePlannerStore((store) => store.cancelSolve)
@@ -80,6 +80,16 @@ export function SettingsPanel() {
     }
   }, [busy])
   const maxMovesLimit = meta?.limits?.maxMoves ?? FALLBACK_MAX_MOVES
+  const travel = meta?.travel ?? FALLBACK_TRAVEL
+  const travelWorldCost = travel.costs.world
+  const travelCrossDcCost = Math.max(
+    0,
+    ...Object.values(travel.costs.base).flatMap((destinations) =>
+      Object.values(destinations).filter((cost): cost is number => cost !== null),
+    ),
+  )
+  const selectedStrategy =
+    STRATEGY_OPTIONS.find((option) => option.value === craftStrategy) ?? STRATEGY_OPTIONS[0]
 
   const progressLabel = solverProgress
     ? solverProgress.phase === 'loading'
@@ -148,9 +158,15 @@ export function SettingsPanel() {
               onChange={(event) => setMaxMoves(Number(event.target.value))}
               aria-label={t('settings.maxMoves')}
             />
+            <p className="hint">
+              {t('settings.maxMovesHint', {
+                world: travelWorldCost,
+                cross: travelCrossDcCost,
+              })}
+            </p>
           </div>
 
-          <label className={styles.check}>
+          <label className={styles.check} title={t('settings.vendorsHint')}>
             <input
               type="checkbox"
               checked={includeVendors}
@@ -158,7 +174,6 @@ export function SettingsPanel() {
             />
             <span className={styles.checkText}>
               <span className={styles.checkLabel}>{t('settings.vendors')}</span>
-              <span className="hint">{t('settings.vendorsHint')}</span>
             </span>
           </label>
 
@@ -168,29 +183,28 @@ export function SettingsPanel() {
             aria-label={t('settings.craftStrategy')}
           >
             <span className="label">{t('settings.craftStrategy')}</span>
-            <div className={styles.strategyList}>
+            <div className={styles.strategySegment}>
               {STRATEGY_OPTIONS.map((option) => (
                 <label
                   key={option.value}
                   className={`${styles.strategyOption}${
                     craftStrategy === option.value ? ` ${styles.strategyOptionActive}` : ''
                   }`}
+                  title={t(option.hintKey)}
                 >
                   <input
                     type="radio"
                     name="craft-strategy"
-                    className={styles.strategyRadio}
+                    className={styles.strategyInput}
                     value={option.value}
                     checked={craftStrategy === option.value}
                     onChange={() => setCraftStrategy(option.value)}
                   />
-                  <span className={styles.strategyText}>
-                    <span className={styles.strategyTitle}>{t(option.titleKey)}</span>
-                    <span className={styles.strategyDesc}>{t(option.hintKey)}</span>
-                  </span>
+                  <span className={styles.strategyTitle}>{t(option.titleKey)}</span>
                 </label>
               ))}
             </div>
+            <p className={styles.strategyDesc}>{t(selectedStrategy.hintKey)}</p>
           </div>
         </div>
 
@@ -241,9 +255,6 @@ export function SettingsPanel() {
           </p>
         ) : null}
 
-        {dirty ? <p className={styles.dirty}>{t('settings.dirty')}</p> : null}
-        <p className={`hint ${styles.takesTime}`}>{t('settings.takesTime')}</p>
-        <p className={styles.solverNote}>{t('settings.solverSingleThread')}</p>
       </div>
     </section>
   )

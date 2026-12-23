@@ -23,13 +23,8 @@ export function detectLanguage(): Language {
     // localStorage can be unavailable in private mode.
   }
 
-  for (const candidate of navigator.languages ?? []) {
-    const prefix = candidate.split('-')[0]
-    if (isLanguage(prefix)) {
-      return prefix
-    }
-  }
-
+  // English is the UI default; the browser's language list is ignored so the
+  // first visit is predictable.
   return 'en'
 }
 

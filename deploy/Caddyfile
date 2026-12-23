@@ -33,8 +33,13 @@ market.example.com {
 	# index.html и theme-init.js не кэшируем: после деплоя нужна новая версия.
 	@html path / /index.html
 	header @html Cache-Control "no-cache"
-	@theme path /theme-init.js
+	@theme path /theme-init.js /theme.css
 	header @theme Cache-Control "no-cache"
+
+	# Чистый URL /privacy (и /privacy/) -> privacy.html, без редиректа.
+	@privacy path /privacy /privacy/ /privacy.html
+	header @privacy Cache-Control "no-cache"
+	rewrite @privacy /privacy.html
 
 	# Security-заголовки. HSTS включайте после проверки всех поддоменов;
 	# includeSubDomains добавляйте осознанно.

@@ -4,12 +4,8 @@
 (function () {
   try {
     var stored = localStorage.getItem('ffxiv-market.theme')
-    var theme =
-      stored === 'light' || stored === 'dark'
-        ? stored
-        : window.matchMedia('(prefers-color-scheme: light)').matches
-          ? 'light'
-          : 'dark'
+    // Dark is the fixed default; the OS colour scheme is ignored.
+    var theme = stored === 'light' || stored === 'dark' ? stored : 'dark'
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = theme
     var fontScale = localStorage.getItem('ffxiv-market.fontScale')

@@ -11,6 +11,7 @@ const LOCK_OPTIONS: LockMode[] = ['AUTO', 'BUY', 'CRAFT']
 export function TargetsPanel() {
   const { t } = useTranslation()
   const targets = usePlannerStore((store) => store.targets)
+  const craftStrategy = usePlannerStore((store) => store.craftStrategy)
   const removeTarget = usePlannerStore((store) => store.removeTarget)
   const setQuantity = usePlannerStore((store) => store.setQuantity)
   const setLock = usePlannerStore((store) => store.setLock)
@@ -32,7 +33,6 @@ export function TargetsPanel() {
         <h2 id="targets-title" className="cardTitle">
           {t('targets.title')}
         </h2>
-        <span className="badge">{t('targets.count', { count: targets.length })}</span>
       </div>
 
       <div className="cardBody">
@@ -116,21 +116,23 @@ export function TargetsPanel() {
                     </div>
                   </div>
 
-                  <label className={styles.control}>
-                    <span className="label">{t('targets.mode')}</span>
-                    <select
-                      className="select"
-                      value={target.lock}
-                      aria-label={`${t('targets.mode')}: ${target.name}`}
-                      onChange={(event) => setLock(target.itemId, event.target.value as LockMode)}
-                    >
-                      {LOCK_OPTIONS.map((lock) => (
-                        <option key={lock} value={lock}>
-                          {lockLabel(lock)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {craftStrategy !== 'MANUAL' ? (
+                    <label className={styles.control}>
+                      <span className="label">{t('targets.mode')}</span>
+                      <select
+                        className="select"
+                        value={target.lock}
+                        aria-label={`${t('targets.mode')}: ${target.name}`}
+                        onChange={(event) => setLock(target.itemId, event.target.value as LockMode)}
+                      >
+                        {LOCK_OPTIONS.map((lock) => (
+                          <option key={lock} value={lock}>
+                            {lockLabel(lock)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
               </li>
             ))}

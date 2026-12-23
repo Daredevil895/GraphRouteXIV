@@ -5,7 +5,7 @@ import type { PlanOption } from '../api/types'
 import { buildPlanText } from '../lib/copyPlan'
 
 const translations: Record<string, string> = {
-  'app.name': 'FFXIV Market Planner',
+  'app.name': 'Graph Route XIV',
   'results.copySummary': 'Moves: {{moves}} · Total: {{total}}',
   'results.tax': 'Tax',
   'results.copyVendors': 'NPC vendors',

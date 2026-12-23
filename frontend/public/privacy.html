@@ -1,42 +1,29 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta
       name="description"
-      content="Политика конфиденциальности / Privacy policy — FFXIV Market Planner."
+      content="Privacy policy — Graph Route XIV. No accounts, no trackers, no personal data."
     />
-    <title>Privacy Policy — FFXIV Market Planner</title>
-    <!-- CSP-safe: no JavaScript at all, inline <style> only (style-src allows 'unsafe-inline'). -->
+    <title>Privacy Policy — Graph Route XIV</title>
+    <!-- Same palette as the app. -->
+    <link rel="stylesheet" href="/theme.css" />
+    <!-- Blocking, so the stored (default dark) theme is applied before first paint. -->
+    <script src="/theme-init.js"></script>
     <style>
-      :root {
-        color-scheme: light dark;
-        --bg: #101216;
-        --panel: #171a20;
-        --border: #2a2f38;
-        --text: #e6e8ec;
-        --dim: #9aa1ad;
-        --accent: #e8a33d;
-      }
-      @media (prefers-color-scheme: light) {
-        :root {
-          --bg: #f6f7f9;
-          --panel: #ffffff;
-          --border: #d8dce3;
-          --text: #1c1f25;
-          --dim: #5b6270;
-          --accent: #9a6b12;
-        }
-      }
+      /* Page-specific styles, built on the shared app tokens from theme.css. */
       * {
         box-sizing: border-box;
       }
       body {
         margin: 0;
         padding: 0 16px 48px;
-        background: var(--bg);
+        background:
+          radial-gradient(1100px 520px at 12% -12%, var(--accent-soft), transparent 62%),
+          var(--bg);
         color: var(--text);
         font:
           16px/1.6 system-ui,
@@ -59,13 +46,13 @@
       }
       .subtitle {
         margin: 0;
-        color: var(--dim);
+        color: var(--text-muted);
         font-size: 0.95rem;
       }
       nav.toc {
         margin: 20px 0 8px;
         padding: 12px 16px;
-        background: var(--panel);
+        background: var(--bg-elevated);
         border: 1px solid var(--border);
         border-radius: 10px;
       }
@@ -75,9 +62,10 @@
       section {
         margin-top: 28px;
         padding: 20px 22px;
-        background: var(--panel);
+        background: var(--bg-elevated);
         border: 1px solid var(--border);
         border-radius: 12px;
+        box-shadow: var(--shadow);
       }
       section h2 {
         margin-top: 0;
@@ -100,8 +88,11 @@
       a {
         color: var(--accent);
       }
+      a:hover {
+        color: var(--accent-hover);
+      }
       code {
-        background: rgba(127, 127, 127, 0.15);
+        background: var(--bg-raised);
         padding: 1px 5px;
         border-radius: 4px;
         font-size: 0.92em;
@@ -114,7 +105,7 @@
         margin: 32px auto 0;
         padding-top: 16px;
         border-top: 1px solid var(--border);
-        color: var(--dim);
+        color: var(--text-muted);
         font-size: 0.9rem;
       }
       .back {
@@ -122,113 +113,32 @@
         margin-top: 24px;
         font-weight: 600;
       }
+      .backTop {
+        margin: 0 0 14px;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      ::selection {
+        background: var(--accent-soft);
+      }
     </style>
   </head>
   <body>
     <main>
       <header>
-        <h1>Политика конфиденциальности / Privacy Policy</h1>
+        <a class="back backTop" href="/">&larr; Back to the app / Назад в приложение</a>
+        <h1>Privacy Policy</h1>
         <p class="subtitle">
-          FFXIV Market Planner · Последнее обновление / Last updated:
-          <span class="placeholder">2026-11-28</span>
+          Graph Route XIV · Last updated / Последнее обновление:
+          <span class="placeholder">2026-12-15</span>
         </p>
-        <nav class="toc" aria-label="Sections">
-          <a href="#ru">Русский</a>
+        <nav class="toc" aria-label="Sections / Разделы">
           <a href="#en">English</a>
+          <a href="#ru">Русский</a>
         </nav>
       </header>
-
-      <!-- ===================== Русская версия ===================== -->
-      <section id="ru" lang="ru">
-        <h2>Политика конфиденциальности (русская версия)</h2>
-
-        <h3>1. Что обрабатывается</h3>
-        <p>
-          Приложение не требует регистрации, не создаёт аккаунтов и не хранит
-          персональных данных. Обрабатываются только технические данные,
-          необходимые для работы сайта:
-        </p>
-        <ul>
-          <li>
-            <strong>IP-адрес, время запроса и путь запроса</strong> — попадают в
-            стандартные логи хостинга и (при подключении) в логи Cloudflare;
-          </li>
-          <li>
-            <strong>Тела запросов и названия предметов приложение не
-            логирует</strong>: сервер пишет в лог только размеры и пути файлов
-            импорта, уровень логирования — INFO, access-лог Tomcat отключён;
-          </li>
-          <li>
-            запросы к внешним источникам рыночных данных выполняются
-            <strong>с сервера</strong> (см. раздел «Третьи стороны»).
-          </li>
-        </ul>
-        <p>
-          <strong>Срок хранения логов:</strong>
-          30 дней
-        </p>
-
-        <h3>2. localStorage в браузере</h3>
-        <p>В localStorage хранятся только настройки интерфейса:</p>
-        <ul>
-          <li>тема оформления;</li>
-          <li>язык интерфейса;</li>
-          <li>масштаб шрифта.</li>
-        </ul>
-        <p>
-          Аккаунтов, сессий, токенов, cookie-идентификаторов и рекламных
-          идентификаторов нет. Данные не покидают ваш браузер и могут быть
-          удалены им же (очистка данных сайта).
-        </p>
-
-        <h3>3. Третьи стороны</h3>
-        <ul>
-          <li>
-            <a href="https://universalis.app/" target="_blank" rel="noopener noreferrer"
-              >Universalis</a
-            >
-            — источник рыночных данных (цены и листинги). Запросы к Universalis
-            выполняет наш сервер; напрямую от вашего браузера эти запросы не
-            отправляются.
-          </li>
-          <li>
-            <a href="https://xivapi.com/" target="_blank" rel="noopener noreferrer">XIVAPI</a>
-            — источник иконок предметов. Иконки скачиваются и кэшируются на
-            сервере, поэтому ваш браузер не ходит напрямую на xivapi.com.
-          </li>
-          <li>
-            <a href="https://www.cloudflare.com/privacy-policy/" target="_blank" rel="noopener noreferrer"
-              >Cloudflare</a
-            >
-            — планируемый хостинг/CDN и защита от атак. В логах Cloudflare
-            обрабатываются IP-адрес, время и запрошенный путь;
-            политика конфиденциальности Cloudflare доступна по ссылке.
-          </li>
-        </ul>
-        <p>Данные третьим сторонам на основе полученных данных не продаются и не передаются для их самостоятельной обработки сверх описанного.</p>
-
-        <h3>4. Аналитика</h3>
-        <p>
-          Аналитика, трекеры, pixel-метки и cookie-баннеры отсутствуют:
-          аналитика не подключена и не планируется без вашего явного согласия.
-        </p>
-
-        <h3>5. Ваши права и контакт</h3>
-        <p>
-          Вы можете запросить информацию об обработке данных или их удаление.
-          Контакт:
-          <a href="https://github.com/Daredevil895/GraphRouteXIV/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>
-        </p>
-
-        <h3>6. Дисклеймер и атрибуция</h3>
-        <p>
-          Это независимый фанатский инструмент, не связан с Square Enix.
-          FINAL FANTASY XIV © Square Enix. Рыночные данные предоставлены
-          <a href="https://universalis.app/" target="_blank" rel="noopener noreferrer">Universalis</a>,
-          иконки предметов —
-          <a href="https://xivapi.com/" target="_blank" rel="noopener noreferrer">XIVAPI</a>.
-        </p>
-      </section>
 
       <!-- ===================== English version ===================== -->
       <section id="en" lang="en">
@@ -236,9 +146,9 @@
 
         <h3>1. What is processed</h3>
         <p>
-          The application requires no sign-up, creates no accounts and stores no
-          personal data. Only technical data needed to run the site is
-          processed:
+          The application requires no sign-up, creates no accounts and does not
+          build a personal profile. It processes only the data needed to run the
+          planner:
         </p>
         <ul>
           <li>
@@ -246,13 +156,18 @@
             the standard hosting logs and (when connected) Cloudflare logs;
           </li>
           <li>
-            <strong>the application does not log request bodies or item
+            <strong>application logs do not contain request bodies or item
             names</strong>: the server only writes import file sizes and paths,
             the log level is INFO, and the Tomcat access log is disabled;
           </li>
           <li>
             requests to external market-data sources are made
-            <strong>from the server</strong> (see “Third parties” below).
+            <strong>from the server</strong> (see “Third parties” below);
+          </li>
+          <li>
+            when you press Calculate or Refresh prices, the items, quantities
+            and planner settings you entered are sent to this site’s API to
+            build the price model; they are not stored in the server database.
           </li>
         </ul>
         <p>
@@ -261,16 +176,22 @@
         </p>
 
         <h3>2. localStorage in your browser</h3>
-        <p>localStorage holds interface preferences only:</p>
+        <p>localStorage keeps your interface preferences and planner workspace:</p>
         <ul>
-          <li>colour theme;</li>
-          <li>interface language;</li>
-          <li>font scale.</li>
+          <li>colour theme, interface language and font scale;</li>
+          <li>
+            the planner workspace: selected target items and quantities, home
+            world, travel budget, vendor setting, craft strategy, manual
+            choices, the last calculated plan and its market timestamps, and
+            the purchased-items checklist.
+          </li>
         </ul>
         <p>
-          There are no accounts, sessions, tokens, cookie identifiers or
-          advertising IDs. This data never leaves your browser and can be
-          removed by clearing the site’s data.
+          The workspace is stored locally so a page reload does not lose your
+          work. It is sent to this site’s API only when you press Calculate or
+          Refresh prices, and it is not used for analytics. There are no
+          accounts, sessions, tokens, cookie identifiers or advertising IDs.
+          You can remove all of this data by clearing the site’s data.
         </p>
 
         <h3>3. Third parties</h3>
@@ -291,7 +212,7 @@
             <a href="https://www.cloudflare.com/privacy-policy/" target="_blank" rel="noopener noreferrer"
               >Cloudflare</a
             >
-            — planned hosting/CDN and DDoS protection. Cloudflare logs process
+            — hosting/CDN and DDoS protection. Cloudflare logs record the
             IP address, time and requested path; its privacy policy is linked
             above.
           </li>
@@ -323,8 +244,115 @@
         </p>
       </section>
 
+      <!-- ===================== Русская версия ===================== -->
+      <section id="ru" lang="ru">
+        <h2>Политика конфиденциальности (русская версия)</h2>
+
+        <h3>1. Что обрабатывается</h3>
+        <p>
+          Приложение не требует регистрации, не создаёт аккаунтов и не ведёт
+          профиль. Обрабатываются только данные, необходимые для работы
+          планировщика:
+        </p>
+        <ul>
+          <li>
+            <strong>IP-адрес, время запроса и путь запроса</strong> — попадают в
+            стандартные логи хостинга и (при подключении) в логи Cloudflare;
+          </li>
+          <li>
+            <strong>в логах приложения нет тел запросов и названий
+            предметов</strong>: сервер пишет в лог только размеры и пути файлов
+            импорта, уровень логирования — INFO, access-лог Tomcat отключён;
+          </li>
+          <li>
+            запросы к внешним источникам рыночных данных выполняются
+            <strong>с сервера</strong> (см. раздел «Третьи стороны»);
+          </li>
+          <li>
+            при нажатии «Рассчитать» или «Обновить цены» введённые предметы,
+            количество и настройки планировщика отправляются API этого сайта
+            для построения модели цен; в базе данных сервера они не хранятся.
+          </li>
+        </ul>
+        <p>
+          <strong>Срок хранения логов:</strong>
+          30 дней
+        </p>
+
+        <h3>2. localStorage в браузере</h3>
+        <p>
+          В localStorage хранятся настройки интерфейса и рабочее состояние
+          планировщика:
+        </p>
+        <ul>
+          <li>тема оформления, язык интерфейса и масштаб шрифта;</li>
+          <li>
+            рабочее состояние: выбранные предметы и количество, домашний мир,
+            бюджет перемещений, настройка вендоров, стратегия крафта, ручной
+            выбор, последний рассчитанный план с временем рыночных данных и
+            отметки «куплено».
+          </li>
+        </ul>
+        <p>
+          Состояние хранится локально, чтобы перезагрузка страницы не теряла
+          работу. Оно отправляется API этого сайта только при нажатии
+          «Рассчитать» или «Обновить цены» и не используется для аналитики.
+          Аккаунтов, сессий, токенов, cookie-идентификаторов и рекламных
+          идентификаторов нет. Все эти данные можно удалить, очистив данные
+          сайта в браузере.
+        </p>
+
+        <h3>3. Третьи стороны</h3>
+        <ul>
+          <li>
+            <a href="https://universalis.app/" target="_blank" rel="noopener noreferrer"
+              >Universalis</a
+            >
+            — источник рыночных данных (цены и листинги). Запросы к Universalis
+            выполняет наш сервер; напрямую от вашего браузера эти запросы не
+            отправляются.
+          </li>
+          <li>
+            <a href="https://xivapi.com/" target="_blank" rel="noopener noreferrer">XIVAPI</a>
+            — источник иконок предметов. Иконки скачиваются и кэшируются на
+            сервере, поэтому ваш браузер не ходит напрямую на xivapi.com.
+          </li>
+          <li>
+            <a href="https://www.cloudflare.com/privacy-policy/" target="_blank" rel="noopener noreferrer"
+              >Cloudflare</a
+            >
+            — хостинг/CDN и защита от атак. В логах Cloudflare
+            обрабатываются IP-адрес, время и запрошенный путь;
+            политика конфиденциальности Cloudflare доступна по ссылке.
+          </li>
+        </ul>
+        <p>Данные третьим сторонам на основе полученных данных не продаются и не передаются для их самостоятельной обработки сверх описанного.</p>
+
+        <h3>4. Аналитика</h3>
+        <p>
+          Аналитика, трекеры, pixel-метки и cookie-баннеры отсутствуют:
+          аналитика не подключена и не планируется без вашего явного согласия.
+        </p>
+
+        <h3>5. Ваши права и контакт</h3>
+        <p>
+          Вы можете запросить информацию об обработке данных или их удаление.
+          Контакт:
+          <a href="https://github.com/Daredevil895/GraphRouteXIV/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>
+        </p>
+
+        <h3>6. Дисклеймер и атрибуция</h3>
+        <p>
+          Это независимый фанатский инструмент, не связан с Square Enix.
+          FINAL FANTASY XIV © Square Enix. Рыночные данные предоставлены
+          <a href="https://universalis.app/" target="_blank" rel="noopener noreferrer">Universalis</a>,
+          иконки предметов —
+          <a href="https://xivapi.com/" target="_blank" rel="noopener noreferrer">XIVAPI</a>.
+        </p>
+      </section>
+
       <footer>
-        <a class="back" href="/">&larr; Назад / Back to the app</a>
+        <a class="back" href="/">&larr; Back to the app / Назад в приложение</a>
       </footer>
     </main>
   </body>

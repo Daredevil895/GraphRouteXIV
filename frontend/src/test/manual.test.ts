@@ -10,6 +10,7 @@ import {
   buildManualTree,
   collectManualItemIds,
   seedManualChoices,
+  variantTotal,
   type ManualSeed,
   type ManualTargetInput,
 } from '../lib/manual'
@@ -181,6 +182,20 @@ describe('manual tree builder', () => {
     expect(tree[0].children[0].children).toEqual([])
   })
 
+  it('uses the target lock for an ingredient that is also a target', () => {
+    const tree = buildManualTree(
+      baseModel(),
+      basePlan(),
+      [target, { itemId: 200, quantity: 1, lock: 'BUY', quality: 'NQ' }],
+      {},
+    )
+
+    const nested = tree[0].children[0]
+    expect(nested.itemId).toBe(200)
+    expect(nested.mode).toBe('BUY')
+    expect(tree[1].mode).toBe('BUY')
+  })
+
   it('keeps a bought target childless even with raw ingredients in its recipe', () => {
     const tree = buildManualTree(
       recipeViewModel(),
@@ -276,11 +291,54 @@ describe('manual tree builder', () => {
     expect(tree[0].children[0].mode).toBe('BUY')
   })
 
+  it('defaults to CRAFT targets and BUY children before the first plan', () => {
+    const tree = buildManualTree(baseModel(), null, [target], {})
+
+    expect(tree[0].name).toBe('Target')
+    expect(tree[0].mode).toBe('CRAFT')
+    expect(tree[0].requiredQuantity).toBe(3)
+    expect(tree[0].children).toHaveLength(1)
+    expect(tree[0].children[0].itemId).toBe(200)
+    expect(tree[0].children[0].mode).toBe('BUY')
+    // 2 per target run × ceil(3 / 1) runs.
+    expect(tree[0].children[0].requiredQuantity).toBe(6)
+
+    const bought = buildManualTree(baseModel(), null, [{ ...target, lock: 'BUY' }], {})
+    expect(bought[0].mode).toBe('BUY')
+    expect(bought[0].children).toEqual([])
+
+    const crafted = buildManualTree(baseModel(), null, [target], {}, { 200: 'CRAFT' })
+    expect(crafted[0].children[0].mode).toBe('CRAFT')
+  })
+
+  it('collects the pre-plan tree item ids without a plan', () => {
+    const ids = collectManualItemIds(recipeViewModel(), null, [target])
+
+    expect([...ids].sort((left, right) => left - right)).toEqual([100, 200, 300])
+  })
+
   it('seeds target locks and subcraft choices from the plan', () => {
     const seed = seedManualChoices(baseModel(), basePlan(), [target], {})
 
     expect(seed.targetLocks).toEqual({ 100: 'CRAFT' })
     expect(seed.choices).toEqual({ 200: 'CRAFT' })
+  })
+})
+
+describe('variantTotal', () => {
+  const variants = {
+    optimal: { total: 120 },
+    unit: { total: 90 },
+  }
+
+  it('picks the total for the selected variant', () => {
+    expect(variantTotal(variants, 'optimal')).toBe(120)
+    expect(variantTotal(variants, 'unit')).toBe(90)
+  })
+
+  it('returns null when the selected variant has no offers', () => {
+    expect(variantTotal({ optimal: null, unit: { total: 90 } }, 'optimal')).toBeNull()
+    expect(variantTotal({ optimal: { total: 120 }, unit: null }, 'unit')).toBeNull()
   })
 })
 

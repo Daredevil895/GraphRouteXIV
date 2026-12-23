@@ -1,157 +1,311 @@
-import { useMemo } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { PlanModelItem, PlanModelRecipe, Quality } from '../../api/types'
 import { ItemIcon } from '../../components/ItemIcon'
 import { QualityBadge } from '../../components/QualityBadge'
 import { useItemIcons } from '../../hooks/useItemIcons'
 import { formatGil } from '../../lib/format'
 import {
-  priceBuy,
-  priceCraft,
-  type SkuBuyPrice,
-  type SkuCraftPrice,
-} from '../../lib/lots'
-import {
   buildManualTree,
+  findRecipe,
   type ManualMode,
   type ManualNode,
+  type ManualVariant,
 } from '../../lib/manual'
+import {
+  computeManualRowPrices,
+  manualSkuKey,
+  type ManualOptionPrice,
+  type ManualRowPrice,
+} from '../../lib/manualPricing'
 import { usePlannerStore } from '../../store/planner'
 import styles from './ManualPanel.module.css'
 
-interface ModeToggleProps {
+interface ManualRowProps {
   mode: ManualMode
   craftable: boolean
   label: string
+  kind: 'target' | 'child'
+  icon?: string
+  iconSize: number
+  hq: boolean
+  name: string
+  quantity: number
+  price: ManualRowPrice | undefined
+  variant: ManualVariant
+  disabled?: boolean
+  qualityEditable?: boolean
+  onQualityChange?: (hq: boolean) => void
+  hasRecipe?: boolean
+  expanded?: boolean
+  detailsId?: string
+  onToggleDetails?: () => void
   onChange: (mode: ManualMode) => void
 }
 
-function ModeToggle({ mode, craftable, label, onChange }: ModeToggleProps) {
+function QualityToggle({
+  hq,
+  name,
+  onChange,
+}: {
+  hq: boolean
+  name: string
+  onChange: (hq: boolean) => void
+}) {
   const { t } = useTranslation()
+  const groupName = useId()
   return (
-    <span className={styles.toggle} role="group" aria-label={label}>
-      <button
-        type="button"
-        className={`${styles.toggleButton} ${mode === 'CRAFT' ? styles.toggleActive : ''}`}
-        aria-pressed={mode === 'CRAFT'}
-        disabled={!craftable}
-        onClick={() => onChange('CRAFT')}
-      >
-        {t('manual.craft')}
-      </button>
-      <button
-        type="button"
-        className={`${styles.toggleButton} ${mode === 'BUY' ? styles.toggleActive : ''}`}
-        aria-pressed={mode === 'BUY'}
-        onClick={() => onChange('BUY')}
-      >
-        {t('manual.buy')}
-      </button>
+    <span
+      className={styles.qualityToggle}
+      role="radiogroup"
+      aria-label={t('manual.qualityFor', { name })}
+    >
+      {([false, true] as const).map((value) => (
+        <label
+          key={String(value)}
+          className={`${styles.qualityOption}${hq === value ? ` ${styles.qualityOptionActive}` : ''}`}
+        >
+          <input
+            type="radio"
+            className={styles.qualityInput}
+            name={groupName}
+            checked={hq === value}
+            onChange={() => onChange(value)}
+          />
+          <span>{value ? t('common.hq') : t('common.nq')}</span>
+        </label>
+      ))}
     </span>
   )
 }
 
-interface NodePrices {
-  buy: SkuBuyPrice
-  craft: SkuCraftPrice | null
-}
-
-interface PriceDetailsProps extends NodePrices {
-  craftable: boolean
-}
-
-/** Collapsible per-node breakdown of the selected lots for both strategies. */
-function PriceDetails({ buy, craft, craftable }: PriceDetailsProps) {
+function ManualRow({
+  mode,
+  craftable,
+  label,
+  kind,
+  icon,
+  iconSize,
+  hq,
+  name,
+  quantity,
+  price,
+  variant,
+  disabled = false,
+  qualityEditable = false,
+  onQualityChange,
+  hasRecipe,
+  expanded,
+  detailsId,
+  onToggleDetails,
+  onChange,
+}: ManualRowProps) {
   const { t, i18n } = useTranslation()
-  const gil = (value: number) => formatGil(value, i18n.language, t('common.gil'))
+  const sourceName = (source: string) => (source === 'NPC' ? t('manual.npc') : source)
+  const shared = price !== undefined && price.poolQuantity > quantity
 
-  const groups = [
-    { key: 'optimal', label: t('manual.minTotal'), buy: buy.optimal, craft: craft?.optimal ?? null },
-    { key: 'unit', label: t('manual.unitTotal'), buy: buy.unit, craft: craft?.unit ?? null },
-  ]
+  const renderOption = (choice: ManualMode) => {
+    const option: ManualOptionPrice | undefined = price
+      ? choice === 'CRAFT'
+        ? price.craft[variant]
+        : price.buy[variant]
+      : undefined
+    const active = mode === choice
+    const priceText =
+      option?.total == null
+        ? t('common.dash')
+        : formatGil(option.total, i18n.language, t('common.gil'))
+    const sources = option ? option.sources.map(sourceName).join(', ') : ''
+    const noOffers = option?.total == null && !sources
+
+    return (
+      <button
+        type="button"
+        className={`${styles.option} ${active ? styles.optionActive : ''}`}
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={() => onChange(choice)}
+      >
+        <span className={styles.optionHead}>
+          <span className={styles.optionLabel}>
+            {choice === 'CRAFT' ? t('manual.craft') : t('manual.buy')}
+          </span>
+          <span className={styles.optionPrice}>{priceText}</span>
+        </span>
+        <span className={styles.optionMeta}>
+          {sources ? (
+            <span className={styles.optionSources} title={sources}>
+              {sources}
+            </span>
+          ) : noOffers ? (
+            <span className={styles.optionSources}>{t('manual.noOffers')}</span>
+          ) : null}
+          {option && option.newWorlds > 0 ? (
+            <span className={styles.newWorlds}>
+              {t('manual.newWorlds', { count: option.newWorlds })}
+            </span>
+          ) : null}
+        </span>
+      </button>
+    )
+  }
 
   return (
-    <details className={styles.details}>
-      <summary className={styles.detailsSummary}>{t('manual.details')}</summary>
-      <div className={styles.groups}>
-        {groups.map((group) => (
-          <div key={group.key} className={styles.group}>
-            <div className={styles.groupTitle}>{group.label}</div>
-            {group.buy ? (
-              <ul className={styles.lots}>
-                {group.buy.lots.map((lot, index) => (
-                  <li key={index} className={styles.lot}>
-                    <span className={styles.lotWorld}>
-                      {lot.world}
-                      {lot.vendor ? ` · ${t('manual.npc')}` : ''}
-                    </span>
-                    <span className={styles.lotQty}>×{lot.quantity}</span>
-                    <span className={styles.lotUnit}>{gil(lot.unitPrice)}</span>
-                    <span className={styles.lotTotal}>{gil(lot.total)}</span>
-                  </li>
-                ))}
-              </ul>
+    <div className={styles.row}>
+      <span className={styles.itemCell}>
+        {icon ? <ItemIcon src={icon} size={iconSize} /> : null}
+        <span className={styles.itemText}>
+          <span className={styles.itemName}>
+            {name}
+            {qualityEditable && onQualityChange ? (
+              <QualityToggle hq={hq} name={name} onChange={onQualityChange} />
             ) : (
-              <p className={styles.noOffers}>{t('manual.noOffers')}</p>
+              <QualityBadge hq={hq} />
             )}
-            {craftable ? (
-              <div className={styles.craftNumbers}>
-                <span>
-                  {t('manual.lotTotal')}: {group.craft ? gil(group.craft.total) : t('common.dash')}
-                </span>
-                <span>
-                  {t('manual.ingredientCost')}:{' '}
-                  {group.craft ? gil(group.craft.costBasis) : t('common.dash')}
-                </span>
-              </div>
+          </span>
+          <span className={styles.quantityLine}>
+            <span className={styles.quantity}>
+              {t('manual.quantity', { count: quantity })}
+            </span>
+            {shared ? (
+              <span className={styles.poolBadge}>
+                {t('manual.sharedPool', { count: price.poolQuantity })}
+              </span>
             ) : null}
-          </div>
-        ))}
+          </span>
+        </span>
+      </span>
+
+      <div className={styles.options} role="group" aria-label={label}>
+        {craftable ? (
+          <>
+            {renderOption('BUY')}
+            {renderOption('CRAFT')}
+          </>
+        ) : (
+          <>
+            {renderOption('BUY')}
+            <span className={styles.gatherBadge}>
+              {kind === 'child' ? t('manual.gatherOnly') : t('manual.onlyBuy')}
+            </span>
+          </>
+        )}
       </div>
-    </details>
+
+      {kind === 'child' && hasRecipe ? (
+        <button
+          type="button"
+          className={styles.detailsButton}
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          aria-label={t('manual.recipe')}
+          title={t('manual.recipe')}
+          onClick={onToggleDetails}
+        >
+          <svg
+            className={`${styles.chevron} ${expanded ? styles.chevronOpen : ''}`}
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path
+              d="M4 6l4 4 4-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      ) : (
+        <span className={styles.detailsSpacer} aria-hidden="true" />
+      )}
+    </div>
   )
 }
 
-interface CostSummaryProps extends NodePrices {
-  craftable: boolean
+interface RecipeDetailsProps {
+  id: string
+  recipe: PlanModelRecipe
+  requiredQuantity: number
+  ownerName: string
+  nested: boolean
+  itemInfo: Map<number, PlanModelItem>
+  visibleChildIds: Set<number>
+  qualityOverrides: Record<number, Quality>
+  onQualityChange: (itemId: number, hq: boolean) => void
 }
 
-/** Two buy totals and, when craftable, two craft totals — always visible. */
-function CostSummary({ buy, craft, craftable }: CostSummaryProps) {
-  const { t, i18n } = useTranslation()
-  const gil = (value: number | null | undefined) =>
-    value === null || value === undefined
-      ? t('common.dash')
-      : formatGil(value, i18n.language, t('common.gil'))
+/** Direct materials for the row's quantity using the chosen recipe. */
+function RecipeDetails({
+  id,
+  recipe,
+  requiredQuantity,
+  ownerName,
+  nested,
+  itemInfo,
+  visibleChildIds,
+  qualityOverrides,
+  onQualityChange,
+}: RecipeDetailsProps) {
+  const { t } = useTranslation()
+  const runs = Math.max(1, Math.ceil(requiredQuantity / (recipe.yield || 1)))
+  const panelClass = `${styles.recipePanel}${nested ? ` ${styles.recipePanelNested}` : ''}`
 
   return (
-    <div className={styles.costs}>
-      <span className={styles.costGroup}>
-        {t('manual.buyCost')}
-        <span className={styles.variant}>
-          {t('manual.minTotal')} <strong>{gil(buy.optimal?.total)}</strong>
+    <div
+      id={id}
+      className={panelClass}
+      role="region"
+      aria-label={t('manual.recipeDetails')}
+      data-nested={nested ? 'true' : undefined}
+    >
+      <div className={styles.recipeMeta}>
+        <span className={styles.recipeTitle}>
+          {t('manual.recipeTitle', { name: ownerName })}
         </span>
-        <span className={styles.variant}>
-          {t('manual.unitTotal')} <strong>{gil(buy.unit?.total)}</strong>
+        <span className={styles.recipeMetaText}>
+          {t('manual.recipeMeta', { yield: recipe.yield, runs })}
         </span>
-      </span>
-      {craftable ? (
-        <span className={styles.costGroup}>
-          {t('manual.craftCost')}
-          <span className={styles.variant}>
-            {t('manual.minTotal')} <strong>{gil(craft?.optimal?.total)}</strong>
-          </span>
-          <span className={styles.variant}>
-            {t('manual.unitTotal')} <strong>{gil(craft?.unit?.total)}</strong>
-          </span>
-        </span>
-      ) : null}
+      </div>
+      <ul className={styles.materials}>
+        {recipe.ingredients.map((ingredient) => {
+          const item = itemInfo.get(ingredient.itemId)
+          const name = item?.name ?? `#${ingredient.itemId}`
+          const hq = qualityOverrides[ingredient.itemId] === 'HQ'
+          const editable = Boolean(item?.canBeHq) && !visibleChildIds.has(ingredient.itemId)
+          return (
+            <li key={ingredient.itemId} className={styles.material}>
+              <span className={styles.materialIcon}>
+                <ItemIcon src={item?.iconUrl ?? null} size={42} />
+              </span>
+              <span className={styles.materialName}>{name}</span>
+              <span className={styles.materialQuality}>
+                {editable ? (
+                  <QualityToggle
+                    hq={hq}
+                    name={name}
+                    onChange={(next) => onQualityChange(ingredient.itemId, next)}
+                  />
+                ) : (
+                  <QualityBadge hq={hq} />
+                )}
+              </span>
+              <span className={styles.materialQty}>×{ingredient.amount * runs}</span>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }
 
 function nodeKey(node: ManualNode): string {
-  return `${node.itemId}:${node.hq ? 'HQ' : 'NQ'}`
+  // Identity for the expanded recipe stays stable when NQ/HQ is toggled.
+  return String(node.itemId)
 }
 
 export function ManualPanel() {
@@ -167,13 +321,20 @@ export function ManualPanel() {
   const includeVendors = usePlannerStore((store) => store.includeVendors)
   const qualityOverrides = usePlannerStore((store) => store.qualityOverrides)
   const manualChoices = usePlannerStore((store) => store.manualChoices)
+  const manualVariant = usePlannerStore((store) => store.manualVariant)
   const setLock = usePlannerStore((store) => store.setLock)
   const setManualChoice = usePlannerStore((store) => store.setManualChoice)
   const clearManualChoices = usePlannerStore((store) => store.clearManualChoices)
+  const setManualVariant = usePlannerStore((store) => store.setManualVariant)
+  const setQualityOverride = usePlannerStore((store) => store.setQualityOverride)
   const status = usePlannerStore((store) => store.status)
   const isRefreshing = usePlannerStore((store) => store.isRefreshing)
   const solverProgress = usePlannerStore((store) => store.solverProgress)
+  const dirty = usePlannerStore((store) => store.dirty)
+  const calculate = usePlannerStore((store) => store.calculate)
   const calculating = status === 'loading' || isRefreshing || solverProgress !== null
+  // Children keep the one-open-at-a-time behaviour.
+  const [expandedChildKey, setExpandedChildKey] = useState<string | null>(null)
 
   // Icons the solver already knows: avoids one refetch per item per row.
   const knownIcons = useMemo(() => {
@@ -188,13 +349,17 @@ export function ManualPanel() {
     return map
   }, [model, pricingModel])
 
-  const plan = plans[selectedPlan] ?? plans[0]
+  const plan = plans[selectedPlan] ?? plans[0] ?? null
   // Quick estimates use the unlocked pricing model so a CRAFT lock cannot hide
   // the node's buy price. Fall back to the main model if pricing failed.
   const pricingSource = pricingModel ?? model
+  const itemInfo = useMemo(
+    () => new Map((pricingSource?.items ?? []).map((item) => [item.itemId, item])),
+    [pricingSource],
+  )
   const tree = useMemo(
     () =>
-      pricingSource && plan
+      pricingSource
         ? buildManualTree(pricingSource, plan, targets, qualityOverrides, manualChoices)
         : [],
     [pricingSource, plan, targets, qualityOverrides, manualChoices],
@@ -221,58 +386,70 @@ export function ManualPanel() {
     )
   }, [meta, homeWorldId])
 
-  // Reachable whole-lot prices for every node; craft buys its direct ingredients.
-  const prices = useMemo(() => {
-    const map = new Map<ManualNode, NodePrices>()
-    if (!pricingSource) {
-      return map
+  // A plan restricts buying to its route; before the first plan all worlds are eligible.
+  const routeWorldIds = useMemo(() => {
+    if (!plan || !pricingSource) {
+      return null
     }
-    const craftOptions = { includeVendors, qualityOverrides, plan, allowedPhysicalDcs }
-    const add = (node: ManualNode) => {
-      const buy = priceBuy(pricingSource, node.itemId, node.hq, node.requiredQuantity, {
-        includeVendors,
-        allowedPhysicalDcs,
-      })
-      const craft = node.craftable
-        ? priceCraft(
-            pricingSource,
-            node.itemId,
-            node.hq,
-            node.requiredQuantity,
-            craftOptions,
-          )
-        : null
-      map.set(node, { buy, craft })
-    }
-    for (const node of tree) {
-      add(node)
-      for (const child of node.children) {
-        add(child)
+    const ids = new Set<number>([homeWorldId])
+    for (const name of plan.worlds) {
+      const world = pricingSource.worlds.find((entry) => entry.name === name)
+      if (world) {
+        ids.add(world.id)
       }
     }
-    return map
-  }, [pricingSource, tree, includeVendors, qualityOverrides, plan, allowedPhysicalDcs])
+    return ids
+  }, [plan, pricingSource, homeWorldId])
+
+  const prices = useMemo(() => {
+    if (!pricingSource) {
+      return new Map<string, ManualRowPrice>()
+    }
+    return computeManualRowPrices({
+      model: pricingSource,
+      plan,
+      tree,
+      qualityOverrides,
+      manualChoices,
+      includeVendors,
+      allowedPhysicalDcs,
+      routeWorldIds,
+    })
+  }, [
+    pricingSource,
+    plan,
+    tree,
+    qualityOverrides,
+    manualChoices,
+    includeVendors,
+    allowedPhysicalDcs,
+    routeWorldIds,
+  ])
 
   const icons = useItemIcons(
     tree.flatMap((node) => [node.itemId, ...node.children.map((child) => child.itemId)]),
     knownIcons,
   )
 
-  if (craftStrategy !== 'MANUAL' || !pricingSource || !plan) {
+  if (craftStrategy !== 'MANUAL' || !pricingSource) {
     return null
   }
 
+  const targetIds = new Set(targets.map((target) => target.itemId))
+  const visibleChildIds = new Set(
+    tree.flatMap((node) => node.children.map((child) => child.itemId)),
+  )
+
   const reset = () => {
-    for (const node of tree) {
-      setLock(node.itemId, 'AUTO')
+    for (const target of targets) {
+      setLock(target.itemId, 'AUTO')
     }
     clearManualChoices()
+    setManualVariant('optimal')
   }
 
-  const fallbackPrices = (node: ManualNode): NodePrices => ({
-    buy: { needed: node.requiredQuantity, optimal: null, unit: null },
-    craft: null,
-  })
+  const toggleChildDetails = (key: string) =>
+    setExpandedChildKey((current) => (current === key ? null : key))
 
   // Non-craftable nodes are announced by the row badge instead; only the
   // HQ-specific warning needs a note of its own.
@@ -281,122 +458,174 @@ export function ManualPanel() {
       <p className={styles.note}>{t('manual.hqCraftUnavailable')}</p>
     ) : null
 
+  const variantLabel =
+    manualVariant === 'optimal' ? t('manual.minTotal') : t('manual.unitTotal')
+
   return (
     <section className={`card ${styles.panel}`} aria-labelledby="manual-title">
       <div className={styles.head}>
-        <div>
+        <div className={styles.headText}>
           <h2 id="manual-title" className={styles.title}>
             {t('manual.title')}
           </h2>
           <p className="hint">{t('manual.hint')}</p>
+          <p className={styles.context}>
+            {plan
+              ? t('manual.routeHint', { worlds: plan.worlds.join(', ') })
+              : t('manual.estimateHint')}
+          </p>
         </div>
-        <button
-          type="button"
-          className={`btn ${styles.reset}`}
-          onClick={reset}
-          disabled={calculating}
-        >
-          {t('manual.reset')}
-        </button>
+        <div className={styles.headControls}>
+          <details className={styles.basis}>
+            <summary className={styles.basisSummary}>
+              {t('manual.variant')}: {variantLabel}
+            </summary>
+            <div
+              className={styles.variantToggle}
+              role="radiogroup"
+              aria-label={t('manual.variant')}
+            >
+              {(['optimal', 'unit'] as const).map((variant) => {
+                const selected = manualVariant === variant
+                return (
+                  <label
+                    key={variant}
+                    className={`${styles.variantOption}${
+                      selected ? ` ${styles.variantOptionActive}` : ''
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="manual-variant"
+                      className={styles.variantInput}
+                      value={variant}
+                      checked={selected}
+                      onChange={() => setManualVariant(variant)}
+                    />
+                    <span>
+                      {variant === 'optimal' ? t('manual.minTotal') : t('manual.unitTotal')}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </details>
+          <button
+            type="button"
+            className={`btn ${styles.reset}`}
+            onClick={reset}
+            disabled={calculating}
+          >
+            {t('manual.reset')}
+          </button>
+        </div>
       </div>
+
+      {dirty ? (
+        <div className={styles.dirty} role="status">
+          <span>{t('manual.dirty')}</span>
+          <button
+            type="button"
+            className="btn btnPrimary"
+            onClick={() => void calculate()}
+            disabled={calculating}
+          >
+            {t('settings.recalculate')}
+          </button>
+        </div>
+      ) : null}
 
       <ul className={styles.list}>
         {tree.map((node) => {
-          const icon = icons.get(node.itemId)
-          const nodePrices = prices.get(node) ?? fallbackPrices(node)
+          const price = prices.get(manualSkuKey(node.itemId, node.hq))
+          const key = nodeKey(node)
           return (
-            <li key={nodeKey(node)} className={styles.target}>
-              <div className={styles.row}>
-                <span className={styles.itemCell}>
-                  {icon ? <ItemIcon src={icon} size={32} /> : null}
-                  <span className={styles.itemText}>
-                    <span className={styles.itemName}>
-                      {node.name}
-                      <QualityBadge hq={node.hq} />
-                    </span>
-                    <span className={styles.quantity}>
-                      {t('manual.quantity', { count: node.requiredQuantity })}
-                    </span>
-                  </span>
-                </span>
-                {node.craftable ? (
-                  <ModeToggle
-                    mode={node.mode}
-                    craftable
-                    label={node.name}
-                    onChange={(mode) => setLock(node.itemId, mode)}
-                  />
-                ) : (
-                  <span className={styles.gatherBadge}>{t('manual.onlyBuy')}</span>
-                )}
-              </div>
-
+            <li key={key} className={styles.target}>
+              <ManualRow
+                mode={node.mode}
+                craftable={node.craftable}
+                label={node.name}
+                kind="target"
+                icon={icons.get(node.itemId)}
+                iconSize={48}
+                hq={node.hq}
+                name={node.name}
+                quantity={node.requiredQuantity}
+                price={price}
+                variant={manualVariant}
+                onChange={(mode) => setLock(node.itemId, mode)}
+              />
               {notice(node)}
 
-              <CostSummary
-                buy={nodePrices.buy}
-                craft={nodePrices.craft}
-                craftable={node.craftable}
-              />
-              <PriceDetails
-                buy={nodePrices.buy}
-                craft={nodePrices.craft}
-                craftable={node.craftable}
-              />
-
-              {node.children.length > 0 ? (
-                <details className={styles.subcrafts}>
-                  <summary className={styles.subcraftsSummary}>
-                    {t('manual.ingredients', { count: node.children.length })}
-                  </summary>
-                  <ul className={styles.children}>
-                    {node.children.map((child, index) => {
-                      const childIcon = icons.get(child.itemId)
-                      const childPrices = prices.get(child) ?? fallbackPrices(child)
-                      return (
-                        <li key={`${nodeKey(child)}-${index}`} className={styles.child}>
-                          <div className={styles.row}>
-                            <span className={styles.itemCell}>
-                              {childIcon ? <ItemIcon src={childIcon} size={28} /> : null}
-                              <span className={styles.itemText}>
-                                <span className={styles.itemName}>
-                                  {child.name}
-                                  <QualityBadge hq={child.hq} />
-                                </span>
-                                <span className={styles.quantity}>
-                                  {t('manual.quantity', { count: child.requiredQuantity })}
-                                </span>
-                              </span>
-                            </span>
-                            {child.craftable ? (
-                              <ModeToggle
-                                mode={child.mode}
-                                craftable
-                                label={child.name}
-                                onChange={(mode) => setManualChoice(child.itemId, mode)}
-                              />
-                            ) : (
-                              <span className={styles.gatherBadge}>{t('manual.gatherOnly')}</span>
-                            )}
-                          </div>
-
-                          {notice(child)}
-
-                          <CostSummary
-                            buy={childPrices.buy}
-                            craft={childPrices.craft}
-                            craftable={child.craftable}
+              {node.mode === 'CRAFT' && node.children.length > 0 ? (
+                <ul className={styles.children}>
+                  {node.children.map((child, index) => {
+                    const childPrice = prices.get(manualSkuKey(child.itemId, child.hq))
+                    const childIsTarget = targetIds.has(child.itemId)
+                    const childKey = `${key}:child:${index}:${nodeKey(child)}`
+                    const childDetailsId = `manual-recipe-${childKey}`
+                    const childRecipe = findRecipe(
+                      pricingSource,
+                      child.itemId,
+                      child.hq,
+                      plan ?? undefined,
+                    )
+                    const childHasRecipe = child.mode === 'CRAFT' && childRecipe !== undefined
+                    const childExpanded = expandedChildKey === childKey && childHasRecipe
+                    const childHqCapable = itemInfo.get(child.itemId)?.canBeHq ?? false
+                    return (
+                      <li key={childKey} className={styles.child}>
+                        <ManualRow
+                          mode={child.mode}
+                          craftable={child.craftable}
+                          label={child.name}
+                          kind="child"
+                          icon={icons.get(child.itemId)}
+                          iconSize={42}
+                          hq={child.hq}
+                          name={child.name}
+                          quantity={child.requiredQuantity}
+                          price={childPrice}
+                          variant={manualVariant}
+                          disabled={childIsTarget}
+                          qualityEditable={childHqCapable && !childIsTarget}
+                          onQualityChange={(next) =>
+                            setQualityOverride(child.itemId, next)
+                          }
+                          hasRecipe={childHasRecipe}
+                          expanded={childExpanded}
+                          detailsId={childDetailsId}
+                          onToggleDetails={() => toggleChildDetails(childKey)}
+                          onChange={(mode) => {
+                            setManualChoice(child.itemId, mode)
+                            if (mode === 'BUY') {
+                              setExpandedChildKey((current) =>
+                                current === childKey ? null : current,
+                              )
+                            }
+                          }}
+                        />
+                        {childIsTarget ? (
+                          <p className={styles.note}>{t('manual.alsoTarget')}</p>
+                        ) : null}
+                        {notice(child)}
+                        {childExpanded && childRecipe ? (
+                          <RecipeDetails
+                            id={childDetailsId}
+                            recipe={childRecipe}
+                            requiredQuantity={child.requiredQuantity}
+                            ownerName={child.name}
+                            nested
+                            itemInfo={itemInfo}
+                            visibleChildIds={visibleChildIds}
+                            qualityOverrides={qualityOverrides}
+                            onQualityChange={setQualityOverride}
                           />
-                          <PriceDetails
-                            buy={childPrices.buy}
-                            craft={childPrices.craft}
-                            craftable={child.craftable}
-                          />
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </details>
+                        ) : null}
+                      </li>
+                    )
+                  })}
+                </ul>
               ) : null}
             </li>
           )

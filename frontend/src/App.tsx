@@ -50,12 +50,7 @@ export default function App() {
           <span>{t('footer.disclaimer')}</span>
           <span>{t('footer.data')}</span>
           <span>
-            <a
-              className={styles.footerLink}
-              href="/privacy.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a className={styles.footerLink} href="/privacy">
               {t('footer.privacy')}
             </a>
           </span>

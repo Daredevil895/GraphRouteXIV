@@ -57,15 +57,13 @@ export function Header({ patch }: HeaderProps) {
           </span>
           <span className={styles.brandText}>
             <span className={styles.title}>{t('app.name')}</span>
-            <span className={styles.tagline}>{t('app.tagline')}</span>
           </span>
-        </div>
-
-        <div className={styles.actions}>
           {patch ? (
             <span className={`badge ${styles.patch}`}>{t('footer.patch', { patch })}</span>
           ) : null}
+        </div>
 
+        <div className={styles.actions}>
           <select
             className={`select ${styles.lang}`}
             aria-label={t('header.textSize')}

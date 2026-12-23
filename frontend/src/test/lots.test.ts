@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PlanModelLot, PlanModelResponse } from '../api/types'
-import { priceBuy, priceCraft } from '../lib/lots'
+import { combineCraftVariant, priceBuy, priceCraft } from '../lib/lots'
+import type { SkuBuyPrice, SkuCraftPrice } from '../lib/lots'
 
 function model(overrides: Partial<PlanModelResponse> = {}): PlanModelResponse {
   return {
@@ -87,6 +88,27 @@ describe('priceBuy lot eligibility', () => {
     const result = priceBuy(m, 10, false, 5, noVendors)
 
     expect(result.optimal?.lots.map((entry) => entry.worldId)).toEqual([1])
+  })
+
+  it('filters market lots by allowed world ids while keeping vendor fallback', () => {
+    const m = model({
+      lots: [lot(10, 1, 100, 5), lot(10, 2, 120, 2)],
+      vendorPrices: { 10: 30 },
+    })
+
+    const routeOnly = priceBuy(m, 10, false, 2, {
+      includeVendors: false,
+      allowedWorldIds: new Set([2]),
+    })
+    expect(routeOnly.optimal?.lots.map((entry) => entry.worldId)).toEqual([2])
+    expect(routeOnly.optimal?.total).toBe(240)
+
+    const vendorsOnly = priceBuy(m, 10, false, 4, {
+      includeVendors: true,
+      allowedWorldIds: new Set(),
+    })
+    expect(vendorsOnly.optimal?.lots.map((entry) => entry.world)).toEqual(['NPC'])
+    expect(vendorsOnly.optimal?.total).toBe(120)
   })
 })
 
@@ -324,5 +346,137 @@ describe('priceCraft', () => {
     expect(result.needed).toBe(1)
     expect(result.optimal).toBeNull()
     expect(result.unit).toBeNull()
+  })
+})
+
+describe('combineCraftVariant', () => {
+  const pricedLot = (itemId: number, quantity: number, unitPrice: number) => {
+    const total = quantity * unitPrice
+    return {
+      itemId,
+      worldId: 1,
+      world: 'Chaos One',
+      quantity,
+      unitPrice,
+      lineTotal: total,
+      tax: 0,
+      total,
+      vendor: false,
+    }
+  }
+  const buy = (
+    itemId: number,
+    needed: number,
+    unitPrice: number,
+    quantity = needed,
+  ): SkuBuyPrice => {
+    const variant = {
+      mode: 'optimal' as const,
+      lots: [pricedLot(itemId, quantity, unitPrice)],
+      units: quantity,
+      total: quantity * unitPrice,
+      average: unitPrice,
+    }
+    return { needed, optimal: variant, unit: variant }
+  }
+  const craft = (
+    itemId: number,
+    needed: number,
+    total: number,
+    costBasis: number,
+  ): SkuCraftPrice => {
+    const variant = {
+      mode: 'optimal' as const,
+      lots: [pricedLot(itemId, needed, total / needed)],
+      total,
+      costBasis,
+    }
+    return { needed, optimal: variant, unit: variant }
+  }
+
+  it('sums BUY children totals, lots and cost basis', () => {
+    const result = combineCraftVariant('optimal', [
+      { mode: 'BUY', requiredQuantity: 3, buy: buy(10, 3, 50, 5), craft: null },
+      { mode: 'BUY', requiredQuantity: 2, buy: buy(20, 2, 100), craft: null },
+    ])
+
+    expect(result).not.toBeNull()
+    expect(result?.mode).toBe('optimal')
+    expect(result?.total).toBe(450)
+    expect(result?.costBasis).toBe(3 * 50 + 2 * 100)
+    expect(result?.lots).toHaveLength(2)
+    expect(result?.lots.map((entry) => entry.itemId)).toEqual([10, 20])
+  })
+
+  it('uses the child craft variant when the child mode is CRAFT', () => {
+    const children = [
+      { mode: 'BUY' as const, requiredQuantity: 1, buy: buy(10, 1, 200), craft: null },
+      {
+        mode: 'CRAFT' as const,
+        requiredQuantity: 1,
+        buy: buy(20, 1, 200),
+        craft: craft(20, 1, 80, 70),
+      },
+    ]
+
+    const result = combineCraftVariant('optimal', children)
+    expect(result?.total).toBe(280)
+    expect(result?.costBasis).toBe(270)
+    expect(result?.lots.map((entry) => entry.itemId)).toEqual([10, 20])
+
+    children[1].mode = 'BUY'
+    expect(combineCraftVariant('optimal', children)?.total).toBe(400)
+  })
+
+  it('respects the selected mode when picking each child variant', () => {
+    const unit = {
+      mode: 'unit' as const,
+      lots: [pricedLot(10, 1, 90)],
+      units: 1,
+      total: 90,
+      average: 90,
+    }
+    const optimal = {
+      mode: 'optimal' as const,
+      lots: [pricedLot(10, 1, 50)],
+      units: 1,
+      total: 50,
+      average: 50,
+    }
+    const result = combineCraftVariant('unit', [
+      { mode: 'BUY', requiredQuantity: 1, buy: { needed: 1, optimal, unit }, craft: null },
+    ])
+    expect(result?.total).toBe(90)
+    expect(result?.mode).toBe('unit')
+  })
+
+  it('returns null when a chosen variant is missing', () => {
+    expect(
+      combineCraftVariant('optimal', [
+        { mode: 'BUY', requiredQuantity: 1, buy: buy(10, 1, 50), craft: null },
+        {
+          mode: 'CRAFT',
+          requiredQuantity: 1,
+          buy: buy(20, 1, 50),
+          craft: { needed: 1, optimal: null, unit: null },
+        },
+      ]),
+    ).toBeNull()
+
+    const missingBuy: SkuBuyPrice = { needed: 1, optimal: null, unit: null }
+    expect(
+      combineCraftVariant('optimal', [
+        { mode: 'BUY', requiredQuantity: 1, buy: missingBuy, craft: null },
+      ]),
+    ).toBeNull()
+  })
+
+  it('returns a zero variant for no children', () => {
+    expect(combineCraftVariant('unit', [])).toEqual({
+      mode: 'unit',
+      lots: [],
+      total: 0,
+      costBasis: 0,
+    })
   })
 })

@@ -49,44 +49,45 @@ export function HqMaterialsPanel() {
   )
 
   return (
-    <section className={styles.strip} aria-labelledby="hq-materials-title">
-      <div className={styles.head}>
-        <div className={styles.headText}>
-          <h2 id="hq-materials-title" className={styles.title}>
-            {t('results.hqMaterials')}
-            <span className="badge">{`${hqCount}/${materialOptions.length}`}</span>
-          </h2>
+    <details className={styles.strip}>
+      <summary className={styles.summary}>
+        <h2 id="hq-materials-title" className={styles.title}>
+          {t('results.hqMaterials')}
+          <span className="badge">{`${hqCount}/${materialOptions.length}`}</span>
+        </h2>
+      </summary>
+      <div className={styles.body}>
+        <div className={styles.head}>
           <p className="hint">{t('results.hqMaterialsHint')}</p>
+          <button
+            type="button"
+            className={`btn ${styles.clear}`}
+            onClick={clearQualityOverrides}
+            disabled={hqCount === 0}
+          >
+            {t('results.hqMaterialsClear')}
+          </button>
         </div>
-        <button
-          type="button"
-          className={`btn ${styles.clear}`}
-          onClick={clearQualityOverrides}
-          disabled={hqCount === 0}
-        >
-          {t('results.hqMaterialsClear')}
-        </button>
+        <ul className={styles.tiles}>
+          {materialOptions.map((item) => {
+            const isHq = qualityOverrides[item.itemId] === 'HQ'
+            return (
+              <li key={item.itemId} className={styles.tileItem}>
+                <button
+                  type="button"
+                  className={`${styles.tile} ${isHq ? styles.tileActive : ''}`}
+                  aria-pressed={isHq}
+                  title={item.name}
+                  onClick={() => setQualityOverride(item.itemId, !isHq)}
+                >
+                  <ItemIcon src={icons.get(item.itemId) ?? null} size={20} />
+                  <span className={styles.tileName}>{item.name}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
       </div>
-
-      <ul className={styles.tiles}>
-        {materialOptions.map((item) => {
-          const isHq = qualityOverrides[item.itemId] === 'HQ'
-          return (
-            <li key={item.itemId} className={styles.tileItem}>
-              <button
-                type="button"
-                className={`${styles.tile} ${isHq ? styles.tileActive : ''}`}
-                aria-pressed={isHq}
-                title={item.name}
-                onClick={() => setQualityOverride(item.itemId, !isHq)}
-              >
-                <ItemIcon src={icons.get(item.itemId) ?? null} size={20} />
-                <span className={styles.tileName}>{item.name}</span>
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-    </section>
+    </details>
   )
 }

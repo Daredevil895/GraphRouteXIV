@@ -15,10 +15,6 @@ const TRANSITION_MS = 250
 
 let transitionTimer: ReturnType<typeof setTimeout> | null = null
 
-export function getSystemTheme(): Theme {
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-}
-
 export function getInitialTheme(): Theme {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
@@ -28,7 +24,8 @@ export function getInitialTheme(): Theme {
   } catch {
     // Ignore storage failures.
   }
-  return getSystemTheme()
+  // Dark is the fixed default; the OS colour scheme is ignored.
+  return 'dark'
 }
 
 export function applyTheme(theme: Theme): void {

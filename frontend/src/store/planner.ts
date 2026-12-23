@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
 
 import { ApiError, fetchMeta, fetchPlanModel } from '../api/client'
 import type {
@@ -16,8 +17,11 @@ import type {
 import {
   applyManualSeed,
   collectManualItemIds,
+  findRecipe,
   seedManualChoices,
   type ManualMode,
+  type ManualSeed,
+  type ManualVariant,
 } from '../lib/manual'
 import { getHomeWorlds } from '../lib/worlds'
 import {
@@ -112,10 +116,14 @@ interface PlannerState {
    */
   pricingModel: PlanModelResponse | null
   manualChoices: Record<number, ManualMode>
+  /** UI-only price basis for MANUAL; never sent to the server. */
+  manualVariant: ManualVariant
 
   status: Status
   isRefreshing: boolean
   dirty: boolean
+  /** True while the shown result was hydrated from localStorage. */
+  restored: boolean
   error: AppError | null
   solverProgress: SolveProgress | null
 
@@ -130,6 +138,8 @@ interface PlannerState {
   /** The last solve hit its time limit, so the plans are not exhaustive. */
   solverTruncated: boolean
   itemsUnavailable: ItemsUnavailableState | null
+  /** Purchased-row checklist keys (stable indices into the selected plan). */
+  bought: string[]
 
   loadMeta: () => Promise<void>
   addTarget: (item: ItemSummary) => void
@@ -145,7 +155,10 @@ interface PlannerState {
   clearQualityOverrides: () => void
   setManualChoice: (itemId: number, mode: ManualMode) => void
   clearManualChoices: () => void
+  setManualVariant: (variant: ManualVariant) => void
   dismissItemsUnavailable: () => void
+  toggleBought: (key: string) => void
+  clearBought: () => void
   selectPlan: (index: number) => void
   cancelSolve: () => void
   calculate: (options?: {
@@ -215,10 +228,9 @@ export function buildPlanRequest(input: PlanRequestInput): PlanRequest {
     const targetIds = new Set(input.targets.map((target) => target.itemId))
     // Only merge choices that still belong to the displayed tree; otherwise a
     // removed or now-bought target would leak its old subcraft locks.
-    const allowed =
-      input.model && input.plan
-        ? collectManualItemIds(input.model, input.plan, input.targets)
-        : targetIds
+    const allowed = input.model
+      ? collectManualItemIds(input.model, input.plan ?? null, input.targets)
+      : targetIds
     for (const [itemId, mode] of Object.entries(input.manualChoices)) {
       const id = Number(itemId)
       if (targetIds.has(id) || !allowed.has(id)) {
@@ -363,7 +375,201 @@ function materialState(
   return { materialOptions, qualityOverrides }
 }
 
-export const usePlannerStore = create<PlannerState>()((set, get) => {
+/**
+ * Pre-plan defaults for MANUAL: AUTO targets with a recipe start as CRAFT, and
+ * their craftable direct ingredients start as BUY, matching the tree defaults.
+ */
+function defaultManualSeed(
+  model: PlanModelResponse,
+  targets: readonly Target[],
+  qualityOverrides: Record<number, Quality>,
+): ManualSeed {
+  const targetIds = new Set(targets.map((target) => target.itemId))
+  const targetLocks: Record<number, ManualMode> = {}
+  const choices: Record<number, ManualMode> = {}
+  for (const target of targets) {
+    const recipe = findRecipe(model, target.itemId, target.quality === 'HQ')
+    if (!recipe) {
+      continue
+    }
+    if (target.lock === 'AUTO') {
+      targetLocks[target.itemId] = 'CRAFT'
+    }
+    if (target.lock === 'BUY') {
+      continue
+    }
+    for (const ingredient of recipe.ingredients) {
+      if (targetIds.has(ingredient.itemId)) {
+        continue
+      }
+      const subHq = qualityOverrides[ingredient.itemId] === 'HQ'
+      if (findRecipe(model, ingredient.itemId, subHq)) {
+        choices[ingredient.itemId] = 'BUY'
+      }
+    }
+  }
+  return { targetLocks, choices }
+}
+
+const STORAGE_KEY = 'ffxiv-market.planner'
+
+// localStorage can throw (quota, private mode) or hold malformed JSON; neither
+// may break in-memory state updates.
+const safeLocalStorage: StateStorage = {
+  getItem: (name) => {
+    try {
+      const raw = localStorage.getItem(name)
+      if (raw !== null) {
+        JSON.parse(raw)
+      }
+      return raw
+    } catch {
+      try {
+        localStorage.removeItem(name)
+      } catch {
+        // Ignore storage failures.
+      }
+      return null
+    }
+  },
+  setItem: (name, value) => {
+    try {
+      localStorage.setItem(name, value)
+    } catch {
+      // Ignore storage failures; in-memory updates still apply.
+    }
+  },
+  removeItem: (name) => {
+    try {
+      localStorage.removeItem(name)
+    } catch {
+      // Ignore storage failures.
+    }
+  },
+}
+
+type PersistedPlannerState = Pick<
+  PlannerState,
+  | 'targets'
+  | 'homeWorldId'
+  | 'maxMoves'
+  | 'includeVendors'
+  | 'craftStrategy'
+  | 'qualityOverrides'
+  | 'manualChoices'
+  | 'manualVariant'
+  | 'plans'
+  | 'pricesAsOf'
+  | 'marketDataAsOf'
+  | 'computedAt'
+  | 'warnings'
+  | 'selectedPlan'
+  | 'resultStrategy'
+  | 'solverTruncated'
+  | 'dirty'
+  | 'stale'
+  | 'model'
+  | 'pricingModel'
+  | 'materialOptions'
+  | 'bought'
+  | 'status'
+>
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function mergePersisted(persisted: unknown, current: PlannerState): PlannerState {
+  if (!isRecord(persisted)) {
+    return current
+  }
+  const array = <T>(value: unknown, fallback: T[]): T[] =>
+    Array.isArray(value) ? (value as T[]) : fallback
+  const record = <T>(value: unknown, fallback: T): T =>
+    isRecord(value) ? (value as T) : fallback
+  const nullable = <T>(value: unknown, valid: (value: unknown) => boolean, fallback: T): T =>
+    value === null || valid(value) ? (value as T) : fallback
+  const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+    typeof value === 'string' && (allowed as readonly string[]).includes(value)
+      ? (value as T)
+      : fallback
+  const finiteOrNull = (value: unknown, fallback: number | null): number | null =>
+    value === null || (typeof value === 'number' && Number.isFinite(value))
+      ? (value as number | null)
+      : fallback
+  const plans = array<PlanOption>(persisted.plans, current.plans)
+  const status: Status = plans.length > 0 ? 'success' : 'idle'
+  return {
+    ...current,
+    targets: array<Target>(persisted.targets, current.targets),
+    homeWorldId:
+      typeof persisted.homeWorldId === 'number' ? persisted.homeWorldId : current.homeWorldId,
+    maxMoves:
+      typeof persisted.maxMoves === 'number' ? persisted.maxMoves : current.maxMoves,
+    includeVendors:
+      typeof persisted.includeVendors === 'boolean'
+        ? persisted.includeVendors
+        : current.includeVendors,
+    craftStrategy: oneOf(
+      persisted.craftStrategy,
+      ['AUTO', 'TARGET_ONLY', 'FULL_TREE', 'MANUAL'] as const,
+      current.craftStrategy,
+    ),
+    qualityOverrides: record<Record<number, Quality>>(
+      persisted.qualityOverrides,
+      current.qualityOverrides,
+    ),
+    manualChoices: record<Record<number, ManualMode>>(
+      persisted.manualChoices,
+      current.manualChoices,
+    ),
+    manualVariant: oneOf(persisted.manualVariant, ['optimal', 'unit'] as const, current.manualVariant),
+    plans,
+    pricesAsOf: nullable<string | null>(
+      persisted.pricesAsOf,
+      (value) => typeof value === 'string',
+      current.pricesAsOf,
+    ),
+    marketDataAsOf: nullable<string | null>(
+      persisted.marketDataAsOf,
+      (value) => typeof value === 'string',
+      current.marketDataAsOf,
+    ),
+    computedAt: finiteOrNull(persisted.computedAt, current.computedAt),
+    warnings: array<string>(persisted.warnings, current.warnings),
+    selectedPlan:
+      typeof persisted.selectedPlan === 'number' ? persisted.selectedPlan : current.selectedPlan,
+    resultStrategy: nullable<UiCraftStrategy | null>(
+      persisted.resultStrategy,
+      (value) => typeof value === 'string',
+      current.resultStrategy,
+    ),
+    solverTruncated:
+      typeof persisted.solverTruncated === 'boolean'
+        ? persisted.solverTruncated
+        : current.solverTruncated,
+    dirty: typeof persisted.dirty === 'boolean' ? persisted.dirty : current.dirty,
+    stale: typeof persisted.stale === 'boolean' ? persisted.stale : current.stale,
+    model: nullable<PlanModelResponse | null>(
+      persisted.model,
+      (value) => isRecord(value),
+      current.model,
+    ),
+    pricingModel: nullable<PlanModelResponse | null>(
+      persisted.pricingModel,
+      (value) => isRecord(value),
+      current.pricingModel,
+    ),
+    materialOptions: array<PlanModelItem>(persisted.materialOptions, current.materialOptions),
+    bought: array<string>(persisted.bought, current.bought),
+    status,
+    restored: status === 'success',
+  }
+}
+
+export const usePlannerStore = create<PlannerState>()(
+  persist(
+    (set, get) => {
   // Target locks captured on entering MANUAL, restored when leaving it.
   let savedTargetLocks: Record<number, LockMode> | null = null
   // Unlocked pricing model for quick estimates: fetched only on an explicit
@@ -398,8 +604,19 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
       })
       const fetched = await fetchPlanModel(body)
       if (token === pricingGeneration) {
-        // Read-only: never touches plans/model/resultStrategy or the solver.
-        set({ pricingModel: fetched })
+        const latest = get()
+        if (
+          latest.craftStrategy === 'MANUAL' &&
+          latest.plans.length === 0 &&
+          latest.targets.length > 0
+        ) {
+          const seed = defaultManualSeed(fetched, latest.targets, latest.qualityOverrides)
+          const seeded = applyManualSeed(latest.targets, latest.manualChoices, seed)
+          set({ pricingModel: fetched, ...seeded })
+        } else {
+          // Read-only: never touches plans/model/resultStrategy or the solver.
+          set({ pricingModel: fetched })
+        }
       }
     } catch {
       if (token === pricingGeneration) {
@@ -446,10 +663,12 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
   model: null,
   pricingModel: null,
   manualChoices: {},
+  manualVariant: 'optimal',
 
   status: 'idle',
   isRefreshing: false,
   dirty: false,
+  restored: false,
   error: null,
   solverProgress: null,
 
@@ -463,6 +682,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
   resultStrategy: null,
   solverTruncated: false,
   itemsUnavailable: null,
+  bought: [],
 
   loadMeta: async () => {
     const state = get()
@@ -472,15 +692,20 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     set({ metaLoading: true, metaError: false })
     try {
       const meta = await fetchMeta()
+      const latest = get()
       const worlds = getHomeWorlds(meta)
-      const current = get().homeWorldId
+      const current = latest.homeWorldId
       const exists = worlds.some((world) => world.id === current)
       const maxMovesLimit = meta.limits?.maxMoves ?? FALLBACK_MAX_MOVES
+      const homeWorldId = exists ? current : (worlds[0]?.id ?? current)
+      const maxMoves = Math.min(latest.maxMoves, maxMovesLimit)
+      const repaired = homeWorldId !== current || maxMoves !== latest.maxMoves
       set({
         meta,
         metaLoading: false,
-        homeWorldId: exists ? current : (worlds[0]?.id ?? current),
-        maxMoves: Math.min(get().maxMoves, maxMovesLimit),
+        homeWorldId,
+        maxMoves,
+        dirty: latest.dirty || (repaired && latest.plans.length > 0),
       })
     } catch {
       set({ metaLoading: false, metaError: true })
@@ -549,6 +774,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         model: null,
         pricingModel: null,
         manualChoices: {},
+        bought: [],
+        restored: false,
       })
       cancelPricingRefresh()
       return
@@ -757,6 +984,10 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     })
   },
 
+  setManualVariant: (manualVariant) => {
+    set({ manualVariant })
+  },
+
   dismissItemsUnavailable: () => {
     const state = get()
     set({
@@ -766,8 +997,23 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     })
   },
 
+  toggleBought: (key) => {
+    const bought = get().bought
+    set({
+      bought: bought.includes(key) ? bought.filter((item) => item !== key) : [...bought, key],
+    })
+  },
+
+  clearBought: () => {
+    set({ bought: [] })
+  },
+
   selectPlan: (index) => {
-    set({ selectedPlan: index })
+    const state = get()
+    if (state.selectedPlan === index) {
+      return
+    }
+    set({ selectedPlan: index, bought: [] })
   },
 
   cancelSolve: () => {
@@ -794,7 +1040,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
       craftStrategy: uiStrategy,
       manualChoices: state.manualChoices,
       qualityOverrides: state.qualityOverrides,
-      model: state.model,
+      model: state.model ?? state.pricingModel,
       plan: state.plans[state.selectedPlan] ?? state.plans[0] ?? null,
       refresh: options?.refresh ?? false,
       allowCraftFallback: options?.allowCraftFallback ?? false,
@@ -808,6 +1054,7 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     set({
       status: hasPlans ? 'success' : 'loading',
       isRefreshing: hasPlans,
+      restored: false,
       error: null,
       stale: false,
       itemsUnavailable: null,
@@ -834,12 +1081,14 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
           selectedPlan: 0,
           status: 'success',
           isRefreshing: false,
+          restored: false,
           dirty: false,
           stale: true,
           error: null,
           resultStrategy: uiStrategy,
           solverTruncated: cachedResult.solverTruncated,
           itemsUnavailable: null,
+          bought: [],
         })
         return
       }
@@ -890,12 +1139,14 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
         selectedPlan: 0,
         status: 'success',
         isRefreshing: false,
+        restored: false,
         dirty: false,
         stale: false,
         error: null,
         resultStrategy: uiStrategy,
         solverTruncated: outcome.truncated,
         itemsUnavailable: null,
+        bought: [],
       })
     } catch (error) {
       if (controller.signal.aborted) {
@@ -941,4 +1192,37 @@ export const usePlannerStore = create<PlannerState>()((set, get) => {
     }
   },
   }
-})
+    },
+    {
+      name: STORAGE_KEY,
+      version: 1,
+      storage: createJSONStorage<PersistedPlannerState>(() => safeLocalStorage),
+      partialize: (state): PersistedPlannerState => ({
+        targets: state.targets,
+        homeWorldId: state.homeWorldId,
+        maxMoves: state.maxMoves,
+        includeVendors: state.includeVendors,
+        craftStrategy: state.craftStrategy,
+        qualityOverrides: state.qualityOverrides,
+        manualChoices: state.manualChoices,
+        manualVariant: state.manualVariant,
+        plans: state.plans,
+        pricesAsOf: state.pricesAsOf,
+        marketDataAsOf: state.marketDataAsOf,
+        computedAt: state.computedAt,
+        warnings: state.warnings,
+        selectedPlan: state.selectedPlan,
+        resultStrategy: state.resultStrategy,
+        solverTruncated: state.solverTruncated,
+        dirty: state.dirty,
+        stale: state.stale,
+        model: state.model,
+        pricingModel: state.pricingModel,
+        materialOptions: state.materialOptions,
+        bought: state.bought,
+        status: state.plans.length > 0 ? 'success' : 'idle',
+      }),
+      merge: mergePersisted,
+    },
+  ),
+)
