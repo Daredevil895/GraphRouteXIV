@@ -181,7 +181,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
   grid-template-areas: 'item options';
   align-items: start;
   gap: 8px 12px;
@@ -251,19 +251,19 @@
   flex-wrap: wrap;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  padding-left: 12px;
 }
 
 .option {
-  flex: 0 0 132px;
-  width: 132px;
-  max-width: 132px;
-  min-width: 0;
+  flex: 0 1 auto;
+  min-width: 176px;
+  max-width: 260px;
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 6px 9px;
+  padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--bg);
@@ -296,9 +296,9 @@
 }
 
 .optionAuto {
-  flex: 0 0 96px;
-  width: 96px;
-  max-width: 96px;
+  flex: 0 1 auto;
+  min-width: 124px;
+  max-width: 165px;
 }
 
 .optionAuto .optionMeta {
@@ -486,6 +486,14 @@
 
   .options {
     justify-self: stretch;
+    padding-left: 0;
+  }
+
+  .option,
+  .optionAuto {
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: none;
   }
 
   .children {
