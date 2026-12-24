@@ -9,6 +9,64 @@ export default {
     language: 'Interface language',
     textSize: 'Text size',
   },
+  nav: {
+    label: 'Main sections',
+    planner: 'Planner',
+    help: 'How it works',
+  },
+  help: {
+    title: 'How it works',
+    lead: 'A quick tour of the interface: what to click, how to read a plan, and what the manual choices mean.',
+    back: 'Back to planner',
+    sections: [
+      {
+        title: 'Getting started',
+        items: [
+          'In Add items, type the English item name and click + next to the item.',
+          'In Targets, set the quantity and NQ/HQ quality for each item.',
+          'In Plan settings, choose your home world, travel budget and craft strategy. You can also allow or block NPC vendors.',
+          'Click Calculate plan. Nothing recalculates on its own — after changes press Recalculate.',
+        ],
+      },
+      {
+        title: 'Reading the plan',
+        items: [
+          'Pareto shows several options: fewer moves or cheaper. Select the one you prefer.',
+          'Below are purchases grouped by world and NPC vendor, tax and the total; tick items off as you buy them.',
+          'Copy list copies the purchases; Refresh prices fetches fresh market prices manually.',
+          'The Approximate plan badge means the calculation hit its time limit and this option may not be the cheapest.',
+        ],
+      },
+      {
+        title: 'Craft strategies',
+        items: [
+          'Auto — the planner decides what to craft and what to buy.',
+          'Target only — craft only the target; buy intermediate items.',
+          'Full tree — craft everything; buy only raw materials.',
+          'Manual — you choose Buy or Craft for the target and its ingredients.',
+        ],
+      },
+      {
+        title: 'Manual choices',
+        items: [
+          'Every row has three states: Auto (the solver decides), Buy and Craft (your fixed choice).',
+          "Fixed choices apply to every Pareto plan; switching plans never changes your choices.",
+          "Buy and Craft show an estimate including tax but without travel; the New worlds badge warns that a purchase is outside the selected plan's route.",
+          'Across plan means the item is needed in several places and its quantity is pooled. The NQ/HQ switch changes the ingredient quality.',
+          'Reset returns every row to Auto. After any change press Recalculate.',
+        ],
+      },
+      {
+        title: 'Settings and saving',
+        items: [
+          'In the header you can change text size, interface language and theme.',
+          'Targets, settings, manual choices, bought checkboxes and the last plan are saved in this browser.',
+          'After a reload the plan says Restored from this browser — prices may be outdated, so press Refresh prices or Recalculate.',
+          'Prices include 5% market tax; NPC goods are tax-free. HQ crafting chance is not modelled.',
+        ],
+      },
+    ],
+  },
   search: {
     title: 'Add items',
     placeholder: 'Search by English item name',

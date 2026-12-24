@@ -13,6 +13,8 @@ your browser.
 
 - **Pareto plans** — several good options instead of one: cheaper but more
   travel, or faster but more expensive.
+- **Built-in guide** — the **How it works** tab explains the interface, the
+  plan controls and the manual choices in plain language.
 - **Whole market-board lots** — the planner respects stack sizes, so it may
   deliberately overbuy a cheap stack.
 - **Craft or buy** — four strategies:

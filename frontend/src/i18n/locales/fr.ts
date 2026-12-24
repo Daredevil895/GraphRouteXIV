@@ -9,6 +9,64 @@ export default {
     language: "Langue de l'interface",
     textSize: 'Taille du texte',
   },
+  nav: {
+    label: 'Sections principales',
+    planner: 'Planificateur',
+    help: 'Comment ça marche',
+  },
+  help: {
+    title: 'Comment ça marche',
+    lead: "Petit guide de l'interface : quoi faire, comment lire un plan et ce que signifient les choix manuels.",
+    back: 'Retour au planificateur',
+    sections: [
+      {
+        title: 'Premiers pas',
+        items: [
+          "Dans « Ajouter des objets », saisissez le nom anglais puis cliquez sur « + » à côté de l'objet.",
+          "Dans « Objectifs », indiquez la quantité et la qualité NQ/HQ de chaque objet.",
+          "Dans « Paramètres du plan », choisissez le monde d'attache, le budget de déplacements et la stratégie de fabrication. Vous pouvez aussi autoriser ou non les PNJ vendeurs.",
+          "Cliquez sur « Calculer le plan ». Rien n'est recalculé automatiquement : après une modification, cliquez sur « Recalculer ».",
+        ],
+      },
+      {
+        title: 'Lire le plan',
+        items: [
+          "« Pareto » propose plusieurs variantes : moins de déplacements ou moins cher. Sélectionnez celle qui vous convient.",
+          'En dessous : achats par monde et chez les PNJ, taxe et total ; cochez les objets achetés.',
+          "« Copier la liste » copie les achats, « Actualiser les prix » recharge manuellement les prix du marché.",
+          "Le badge « Plan approximatif » signale que le calcul a atteint sa limite de temps : la variante n'est peut-être pas la moins chère.",
+        ],
+      },
+      {
+        title: 'Stratégies de fabrication',
+        items: [
+          'Auto — le programme décide quoi fabriquer et quoi acheter.',
+          'Objectif seul — seule la cible est fabriquée, les objets intermédiaires sont achetés.',
+          'Arbre complet — tout est fabriqué, seules les matières premières sont achetées.',
+          "Manuel — vous choisissez « Acheter » ou « Fabriquer » pour la cible et ses ingrédients.",
+        ],
+      },
+      {
+        title: 'Choix manuels',
+        items: [
+          "Chaque ligne a trois états : « Auto » (le solveur décide), « Acheter » et « Fabriquer » (votre choix fixe).",
+          "Les choix fixes s'appliquent à toutes les variantes Pareto ; changer de plan ne modifie pas vos choix.",
+          "« Acheter » et « Fabriquer » affichent une estimation avec taxe mais sans déplacements ; le badge « Nouveaux mondes » signale un achat hors de l'itinéraire du plan sélectionné.",
+          "« Sur tout le plan » indique que l'objet est nécessaire à plusieurs endroits et que sa quantité est additionnée. Le commutateur NQ/HQ change la qualité de l'ingrédient.",
+          "« Réinitialiser » remet toutes les lignes sur « Auto ». Après une modification, cliquez sur « Recalculer ».",
+        ],
+      },
+      {
+        title: 'Réglages et sauvegarde',
+        items: [
+          "Dans l'en-tête, changez la taille du texte, la langue de l'interface et le thème.",
+          "Les objectifs, réglages, choix manuels, cases « Acheté » et le dernier plan sont enregistrés dans ce navigateur.",
+          "Après rechargement, le plan porte la mention « Restauré depuis ce navigateur » : les prix peuvent être anciens ; cliquez sur « Actualiser les prix » ou « Recalculer ».",
+          "Les prix incluent la taxe de marché de 5 % ; les objets chez les PNJ n'ont pas de taxe. La chance de fabrication HQ n'est pas prise en compte.",
+        ],
+      },
+    ],
+  },
   search: {
     title: 'Ajouter des objets',
     placeholder: 'Rechercher par nom anglais',

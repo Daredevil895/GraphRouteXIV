@@ -9,6 +9,64 @@ export default {
     language: 'Sprache der Oberfläche',
     textSize: 'Textgröße',
   },
+  nav: {
+    label: 'Hauptbereiche',
+    planner: 'Planer',
+    help: 'So funktioniert’s',
+  },
+  help: {
+    title: 'So funktioniert’s',
+    lead: 'Kurze Führung durch die Oberfläche: was du anklickst, wie du einen Plan liest und was die manuellen Optionen bedeuten.',
+    back: 'Zurück zum Planer',
+    sections: [
+      {
+        title: 'Erste Schritte',
+        items: [
+          'Trage unter „Gegenstände hinzufügen“ den englischen Namen ein und klicke auf „+“ neben dem Gegenstand.',
+          'Lege unter „Ziele“ Menge und Qualität NQ/HQ für jeden Gegenstand fest.',
+          'Wähle unter „Planparameter“ Heimatwelt, Reisebudget und Herstellungsstrategie. NPC-Händler kannst du ein- oder ausschalten.',
+          'Klicke auf „Plan berechnen“. Nichts wird automatisch neu berechnet – nach Änderungen auf „Neu berechnen“ klicken.',
+        ],
+      },
+      {
+        title: 'Plan lesen',
+        items: [
+          '„Pareto“ zeigt mehrere Varianten: weniger Reisen oder günstiger. Wähle eine Zeile aus.',
+          'Darunter stehen Einkäufe nach Welt und bei NPC-Händlern, Steuer und Gesamtkosten; abgehakte Einkäufe markierst du per Kontrollkästchen.',
+          '„Liste kopieren“ kopiert die Einkäufe, „Preise aktualisieren“ lädt Marktpreise manuell neu.',
+          'Das Abzeichen „Ungefährer Plan“ bedeutet, dass die Zeitgrenze erreicht wurde und die Variante nicht die günstigste sein muss.',
+        ],
+      },
+      {
+        title: 'Herstellungsstrategien',
+        items: [
+          'Auto – das Programm entscheidet, was hergestellt und was gekauft wird.',
+          'Nur Ziel – nur das Ziel wird hergestellt, Zwischengegenstände werden gekauft.',
+          'Ganzer Baum – alles wird hergestellt, nur Rohstoffe werden gekauft.',
+          'Manuell – du wählst „Kaufen“ oder „Herstellen“ für Ziel und Zutaten.',
+        ],
+      },
+      {
+        title: 'Manuelle Auswahl',
+        items: [
+          'Jede Zeile hat drei Zustände: „Auto“ (Solver entscheidet), „Kaufen“ und „Herstellen“ (deine feste Wahl).',
+          'Feste Wahlen gelten für alle Pareto-Varianten; ein anderer Plan ändert deine Auswahl nicht.',
+          '„Kaufen“ und „Herstellen“ zeigen eine Schätzung inklusive Steuer, aber ohne Reisekosten; „Neue Welten“ warnt vor Einkäufen außerhalb der Route des gewählten Plans.',
+          '„Im gesamten Plan“ bedeutet, dass der Gegenstand mehrfach gebraucht wird und die Mengen zusammengezählt werden. Der NQ/HQ-Schalter ändert die Qualität der Zutat.',
+          '„Zurücksetzen“ setzt alle Zeilen auf „Auto“. Nach Änderungen auf „Neu berechnen“ klicken.',
+        ],
+      },
+      {
+        title: 'Einstellungen und Speichern',
+        items: [
+          'In der Kopfzeile änderst du Textgröße, Sprache und Design.',
+          'Ziele, Einstellungen, manuelle Auswahl, „Gekauft“-Häkchen und der letzte Plan werden in diesem Browser gespeichert.',
+          'Nach dem Neuladen erscheint der Hinweis „Aus diesem Browser wiederhergestellt“ – Preise können veraltet sein; klicke auf „Preise aktualisieren“ oder „Neu berechnen“.',
+          'Preise enthalten 5 % Marktsteuer; NPC-Waren sind steuerfrei. Die HQ-Herstellungschance wird nicht berücksichtigt.',
+        ],
+      },
+    ],
+  },
   search: {
     title: 'Gegenstände hinzufügen',
     placeholder: 'Nach englischem Namen suchen',
