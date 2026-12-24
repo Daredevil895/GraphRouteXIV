@@ -17,20 +17,24 @@ test('starts in English, dark theme, with the Graph Route XIV name', async ({ pa
   await expect(privacy).not.toHaveAttribute('target')
 })
 
-test('How it works tab explains the interface and returns to the planner', async ({ page }) => {
+test('How it works opens over the planner and can be closed', async ({ page }) => {
   await page.goto('/')
 
   await page.getByRole('button', { name: 'How it works' }).click()
-  await expect(page.getByRole('heading', { name: 'How it works', level: 1 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Manual choices' })).toBeVisible()
-
-  await page.getByRole('button', { name: 'Back to planner' }).click()
+  const dialog = page.getByRole('dialog', { name: 'How it works' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Getting started' })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Manual choices' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Add items' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'How it works' })).not.toHaveAttribute(
-    'aria-current',
-    'page',
-  )
+
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Add items' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'How it works' }).click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
 })
 
 test('the privacy page renders at /privacy with the app palette and no raw HTML', async ({

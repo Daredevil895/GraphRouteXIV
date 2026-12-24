@@ -10,14 +10,12 @@ export default {
     textSize: 'Taille du texte',
   },
   nav: {
-    label: 'Sections principales',
-    planner: 'Planificateur',
     help: 'Comment ça marche',
   },
   help: {
     title: 'Comment ça marche',
     lead: "Petit guide de l'interface : quoi faire, comment lire un plan et ce que signifient les choix manuels.",
-    back: 'Retour au planificateur',
+    close: 'Fermer',
     sections: [
       {
         title: 'Premiers pas',

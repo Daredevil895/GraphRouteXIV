@@ -1,5 +1,24 @@
-.panel {
+.overlay {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.55);
+  overscroll-behavior: contain;
+}
+
+.dialog {
+  width: min(1080px, 100%);
+  max-height: min(90vh, 920px);
   padding: 22px 24px 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  overflow-y: auto;
 }
 
 .hero {
@@ -97,7 +116,11 @@
 }
 
 @media (max-width: 840px) {
-  .panel {
+  .overlay {
+    padding: 12px;
+  }
+
+  .dialog {
     padding: 16px;
   }
 

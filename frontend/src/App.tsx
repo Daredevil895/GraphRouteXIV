@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Header } from './components/Header'
@@ -11,11 +11,10 @@ import { disposeSolverWorker } from './solver/client'
 import { usePlannerStore } from './store/planner'
 import styles from './App.module.css'
 
-export type AppView = 'planner' | 'help'
-
 export default function App() {
   const { t } = useTranslation()
-  const [view, setView] = useState<AppView>('planner')
+  const [helpOpen, setHelpOpen] = useState(false)
+  const closeHelp = useCallback(() => setHelpOpen(false), [])
 
   const loadMeta = usePlannerStore((state) => state.loadMeta)
   const patch = usePlannerStore((state) => state.meta?.patch ?? null)
@@ -35,25 +34,19 @@ export default function App() {
       <a className={styles.skipLink} href="#content">
         {t('app.skipToContent')}
       </a>
-      <Header patch={patch} view={view} onViewChange={setView} />
+      <Header patch={patch} helpOpen={helpOpen} onOpenHelp={() => setHelpOpen(true)} />
 
-      {view === 'help' ? (
-        <main id="content" tabIndex={-1} className={styles.helpMain}>
-          <HelpPanel onBack={() => setView('planner')} />
-        </main>
-      ) : (
-        <main id="content" tabIndex={-1} className={styles.main}>
-          <aside className={styles.sidebar}>
-            <SearchPanel />
-            <TargetsPanel />
-            <SettingsPanel />
-          </aside>
+      <main id="content" tabIndex={-1} className={styles.main}>
+        <aside className={styles.sidebar}>
+          <SearchPanel />
+          <TargetsPanel />
+          <SettingsPanel />
+        </aside>
 
-          <section className={styles.content}>
-            <ResultsPanel />
-          </section>
-        </main>
-      )}
+        <section className={styles.content}>
+          <ResultsPanel />
+        </section>
+      </main>
 
       <footer className={styles.footer}>
         <div className={styles.footerInner}>
@@ -66,6 +59,8 @@ export default function App() {
           </span>
         </div>
       </footer>
+
+      {helpOpen ? <HelpPanel onClose={closeHelp} /> : null}
     </div>
   )
 }

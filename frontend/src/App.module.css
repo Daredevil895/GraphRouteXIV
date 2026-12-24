@@ -37,18 +37,6 @@
   flex: 1;
 }
 
-.helpMain {
-  width: 100%;
-  max-width: var(--layout-max);
-  margin: 0 auto;
-  padding: 21px var(--layout-pad) 42px;
-  flex: 1;
-}
-
-.helpMain:focus {
-  outline: none;
-}
-
 .sidebar {
   display: flex;
   flex-direction: column;

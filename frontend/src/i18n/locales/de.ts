@@ -10,14 +10,12 @@ export default {
     textSize: 'Textgröße',
   },
   nav: {
-    label: 'Hauptbereiche',
-    planner: 'Planer',
     help: 'So funktioniert’s',
   },
   help: {
     title: 'So funktioniert’s',
     lead: 'Kurze Führung durch die Oberfläche: was du anklickst, wie du einen Plan liest und was die manuellen Optionen bedeuten.',
-    back: 'Zurück zum Planer',
+    close: 'Schließen',
     sections: [
       {
         title: 'Erste Schritte',

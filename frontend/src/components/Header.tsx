@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import type { AppView } from '../App'
 import { useTheme } from '../hooks/useTheme'
 import { LANGUAGES, persistLanguage, type Language } from '../i18n/languages'
 import { MoonIcon, SunIcon } from './Icons'
@@ -21,11 +20,11 @@ function readFontScale(): number {
 
 interface HeaderProps {
   patch: string | null
-  view: AppView
-  onViewChange: (view: AppView) => void
+  helpOpen: boolean
+  onOpenHelp: () => void
 }
 
-export function Header({ patch, view, onViewChange }: HeaderProps) {
+export function Header({ patch, helpOpen, onOpenHelp }: HeaderProps) {
   const { t, i18n } = useTranslation()
   const { theme, toggleTheme } = useTheme()
   const [fontScale, setFontScale] = useState(readFontScale)
@@ -66,26 +65,18 @@ export function Header({ patch, view, onViewChange }: HeaderProps) {
           ) : null}
         </div>
 
-        <nav className={styles.tabs} aria-label={t('nav.label')}>
+        <div className={styles.actions}>
           <button
             type="button"
-            className={`${styles.tab}${view === 'planner' ? ` ${styles.tabActive}` : ''}`}
-            aria-current={view === 'planner' ? 'page' : undefined}
-            onClick={() => onViewChange('planner')}
-          >
-            {t('nav.planner')}
-          </button>
-          <button
-            type="button"
-            className={`${styles.tab}${view === 'help' ? ` ${styles.tabActive}` : ''}`}
-            aria-current={view === 'help' ? 'page' : undefined}
-            onClick={() => onViewChange('help')}
+            className={`btn ${styles.helpButton}`}
+            aria-haspopup="dialog"
+            aria-expanded={helpOpen}
+            aria-controls="help-dialog"
+            onClick={onOpenHelp}
           >
             {t('nav.help')}
           </button>
-        </nav>
 
-        <div className={styles.actions}>
           <select
             className={`select ${styles.lang}`}
             aria-label={t('header.textSize')}

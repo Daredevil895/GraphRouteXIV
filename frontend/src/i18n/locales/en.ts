@@ -10,14 +10,12 @@ export default {
     textSize: 'Text size',
   },
   nav: {
-    label: 'Main sections',
-    planner: 'Planner',
     help: 'How it works',
   },
   help: {
     title: 'How it works',
     lead: 'A quick tour of the interface: what to click, how to read a plan, and what the manual choices mean.',
-    back: 'Back to planner',
+    close: 'Close',
     sections: [
       {
         title: 'Getting started',
